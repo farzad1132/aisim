@@ -595,3 +595,107 @@ mod session_tests {
         );
     }
 }
+
+/// G1 allocation and eviction counters that every vLLM block pool of one
+/// deployment role adds to.
+///
+/// One instance outlives the workers it counts, so evictions from a worker
+/// removed by scaling still count. Atomic sums do not depend on the order of
+/// the additions, so the totals stay deterministic.
+#[derive(Debug, Default)]
+pub struct KvEvictionCounters {
+    attached: std::sync::atomic::AtomicBool,
+    allocated_blocks: std::sync::atomic::AtomicU64,
+    evicted_blocks: std::sync::atomic::AtomicU64,
+    evicted_state_blocks: std::sync::atomic::AtomicU64,
+}
+
+pub type SharedKvEvictionCounters = std::sync::Arc<KvEvictionCounters>;
+
+impl KvEvictionCounters {
+    /// Record that a block pool counts into these counters.
+    pub(crate) fn mark_attached(&self) {
+        self.attached
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// Add one reservation: `allocated` fresh blocks, of which `evicted` came
+    /// from evicted cached copies and `evicted_state` from state copies.
+    pub(crate) fn record(&self, allocated: u64, evicted: u64, evicted_state: u64) {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.allocated_blocks.fetch_add(allocated, Relaxed);
+        if evicted > 0 {
+            self.evicted_blocks.fetch_add(evicted, Relaxed);
+        }
+        if evicted_state > 0 {
+            self.evicted_state_blocks.fetch_add(evicted_state, Relaxed);
+        }
+    }
+
+    /// Take back fresh blocks that a cancelled reservation never used.
+    pub(crate) fn return_unused(&self, blocks: u64) {
+        self.allocated_blocks
+            .fetch_sub(blocks, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    /// The current totals, or `None` when no block pool counts here.
+    pub fn snapshot(&self) -> Option<KvEvictionStats> {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.attached.load(Relaxed).then(|| KvEvictionStats {
+            allocated_blocks: self.allocated_blocks.load(Relaxed),
+            evicted_blocks: self.evicted_blocks.load(Relaxed),
+            evicted_state_blocks: self.evicted_state_blocks.load(Relaxed),
+        })
+    }
+}
+
+/// G1 blocks allocated and evicted under memory pressure, in physical blocks.
+///
+/// `evicted_state_blocks` is the part of `evicted_blocks` that came from
+/// state copies, such as a sliding-window snapshot; one copy counts its
+/// full weight in blocks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct KvEvictionStats {
+    pub allocated_blocks: u64,
+    pub evicted_blocks: u64,
+    pub evicted_state_blocks: u64,
+}
+
+impl KvEvictionStats {
+    /// The counts since `baseline`, which must be an earlier snapshot.
+    pub fn since(self, baseline: Option<&Self>) -> Self {
+        let Some(base) = baseline else { return self };
+        Self {
+            allocated_blocks: self.allocated_blocks - base.allocated_blocks,
+            evicted_blocks: self.evicted_blocks - base.evicted_blocks,
+            evicted_state_blocks: self.evicted_state_blocks - base.evicted_state_blocks,
+        }
+    }
+
+    /// The sum of two roles' counts, such as prefill and decode.
+    pub fn combined(self, other: Self) -> Self {
+        Self {
+            allocated_blocks: self.allocated_blocks + other.allocated_blocks,
+            evicted_blocks: self.evicted_blocks + other.evicted_blocks,
+            evicted_state_blocks: self.evicted_state_blocks + other.evicted_state_blocks,
+        }
+    }
+
+    /// Evicted blocks per allocated block, or `None` before any allocation.
+    pub fn eviction_rate(&self) -> Option<f64> {
+        (self.allocated_blocks > 0)
+            .then(|| self.evicted_blocks as f64 / self.allocated_blocks as f64)
+    }
+}
+
+impl Serialize for KvEvictionStats {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(4))?;
+        map.serialize_entry("allocated_blocks", &self.allocated_blocks)?;
+        map.serialize_entry("evicted_blocks", &self.evicted_blocks)?;
+        map.serialize_entry("evicted_state_blocks", &self.evicted_state_blocks)?;
+        map.serialize_entry("eviction_rate", &self.eviction_rate())?;
+        map.end()
+    }
+}

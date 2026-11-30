@@ -700,8 +700,28 @@ pub(crate) struct VllmKvManager {
 }
 
 impl VllmKvManager {
-    pub(crate) fn set_grouped_cache(&mut self, grouped: GroupedKvPool) {
+    pub(crate) fn set_grouped_cache(&mut self, mut grouped: GroupedKvPool) {
+        if let (Some(counters), Some(pool)) =
+            (self.pool.eviction_counters(), grouped.block_pool_mut())
+        {
+            pool.set_eviction_counters(std::sync::Arc::clone(counters));
+        }
         self.grouped = Some(grouped);
+    }
+
+    /// Count G1 allocations and evictions of this rank into `counters`.
+    pub(crate) fn set_eviction_counters(
+        &mut self,
+        counters: crate::engine::SharedKvEvictionCounters,
+    ) {
+        if let Some(pool) = self
+            .grouped
+            .as_mut()
+            .and_then(GroupedKvPool::block_pool_mut)
+        {
+            pool.set_eviction_counters(std::sync::Arc::clone(&counters));
+        }
+        self.pool.set_eviction_counters(counters);
     }
 
     /// Turn grouped prefix caching on. The pool must be in block mode.

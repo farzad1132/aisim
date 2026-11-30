@@ -263,6 +263,9 @@ pub struct ReplayRoleFactory {
     pub(crate) kvcr_config: Option<crate::engine::KvcrConfig>,
     /// The pool's KVCR registry, which its `EngineComponent` creates.
     pub(crate) kvcr: Option<crate::engine::kvcr::SharedKvcrRegistry>,
+    /// G1 allocation and eviction totals of the pool, which its
+    /// `EngineComponent` creates. Every built rank counts into them.
+    pub(crate) kv_eviction: Option<crate::engine::SharedKvEvictionCounters>,
     /// Deployment pool of a cluster-shared G2 role, once bound.
     g2_registry: Option<Arc<G2Registry>>,
     shared_g2: bool,
@@ -330,6 +333,11 @@ impl ReplayRoleFactory {
             .factory
             .build(EngineIdentity::new(worker_id), self.dp_size)
             .map_err(|error| ReplayError::Engine(format!("{error:#}")))?;
+        if let Some(counters) = &self.kv_eviction {
+            for rank in engine.ranks_mut() {
+                rank.set_kv_eviction_counters(Arc::clone(counters));
+            }
+        }
         if let Some(registry) = &self.g3_tier {
             registry
                 .lock()
@@ -611,6 +619,7 @@ impl ReplayEngineFactory {
             g3_tier: None,
             kvcr_config,
             kvcr: None,
+            kv_eviction: None,
             g2_registry: None,
             shared_g2,
         })

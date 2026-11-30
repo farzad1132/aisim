@@ -109,6 +109,12 @@ def format_report_table(report: dict[str, Any]) -> str:
     first_admission_ratio = report.get("first_admission_prefix_cache_reused_ratio")
     if isinstance(first_admission_ratio, int | float):
         lines.append(f"First Admission Prefix Cache Reused Ratio: {_format_value(first_admission_ratio)}")
+    kv_eviction = report.get("kv_eviction")
+    if isinstance(kv_eviction, dict) and isinstance(kv_eviction.get("eviction_rate"), int | float):
+        lines.append(
+            f"KV Eviction Rate: {_format_value(kv_eviction['eviction_rate'])} "
+            f"(evicted {kv_eviction['evicted_blocks']} of {kv_eviction['allocated_blocks']} allocated blocks)"
+        )
     return "\n".join(lines)
 
 

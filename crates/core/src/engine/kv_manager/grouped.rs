@@ -155,6 +155,13 @@ pub(crate) struct GroupedBlockPool {
 }
 
 impl GroupedBlockPool {
+    pub(crate) fn set_eviction_counters(
+        &mut self,
+        counters: crate::engine::SharedKvEvictionCounters,
+    ) {
+        self.pool.set_eviction_counters(counters);
+    }
+
     /// The pool and the generation of its resident keys. Two equal values
     /// mean the same pool with the same set of resident keys, so every
     /// `key_hit(..).is_some()` gives the same answer.

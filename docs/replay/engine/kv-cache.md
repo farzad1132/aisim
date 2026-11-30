@@ -90,6 +90,26 @@ on. Partial blocks are never reused. When G1 is full, each backend applies its
 own policy: requests wait or are preempted, and unused cached blocks are
 evicted least recently used first.
 
+### G1 eviction in the prediction summary
+
+For vLLM, the prediction summary includes a `kv_eviction` section. It counts
+physical G1 blocks over the measured window, summed over every rank and worker,
+including workers removed by scaling, and over both roles in a disaggregated
+deployment. SGLang ranks do not count evictions, so the section is absent.
+
+| Field | Meaning |
+|---|---|
+| `allocated_blocks` | Fresh blocks reserved for requests and state checkpoints, minus blocks a cancelled reservation returned unused, such as leftover speculative-decode slots. Prefix-cache hits are not allocations. |
+| `evicted_blocks` | Blocks of unused cached copies evicted to make room for reservations. An evicted copy counts its full weight, even when the reservation needed only part of it. |
+| `evicted_state_blocks` | The part of `evicted_blocks` that came from [state cache](#state-cache) copies. One copy counts its full weight in blocks. Block-mode grouped caches key every block as a grouped block, so their window and recurrent groups count only in `evicted_blocks`. |
+| `eviction_rate` | `evicted_blocks / allocated_blocks`, or `null` before any allocation. Because a multi-block state copy counts in full, the rate can exceed 1. |
+
+The count includes every eviction under memory pressure, whether or not a
+later request would have reused the block. Dropping an obsolete state snapshot
+is not an eviction. With a sliding-window state cache, state copies can account
+for most evictions while the token prefix cache still hits, so read
+`evicted_state_blocks` next to `prefix_cache_reused_ratio`.
+
 For SGLang, complete prompt pages enter the radix cache after prefill; decoded
 pages enter when a request finishes or a running request is cancelled. In overlap
 mode, prefill reuse becomes visible when the forward result is observed. A

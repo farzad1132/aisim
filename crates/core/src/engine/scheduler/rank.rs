@@ -109,6 +109,14 @@ impl SchedulerRank {
         }
     }
 
+    /// See [`EngineCore::set_kv_eviction_counters`].
+    pub(crate) fn set_kv_eviction_counters(
+        &mut self,
+        counters: crate::engine::SharedKvEvictionCounters,
+    ) -> bool {
+        self.core.set_kv_eviction_counters(counters)
+    }
+
     pub(crate) fn set_g3_offload(
         &mut self,
         registry: crate::engine::g3_offload::SharedG3Tier,

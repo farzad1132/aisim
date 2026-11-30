@@ -1088,3 +1088,35 @@ fn warmup_initial_lanes_keep_native_cache_identities_separate() {
         }
     }
 }
+
+#[test]
+fn warmup_allocations_are_excluded_from_the_kv_eviction_summary() {
+    let prepared = frontier_graph()
+        .prepare_snapshots(1, AgenticSnapshotOptions::seeded(42))
+        .unwrap();
+    let play = prepared.context().prepare_play(0, 0, Some(500.0)).unwrap();
+    let make = || PreparedAgenticSnapshots::from_plays(vec![play.clone()]).unwrap();
+    let cold_driver = WorkloadDriver::new_agentic_snapshots(make(), 64, true, 2.0).unwrap();
+    let warm_driver = WorkloadDriver::new_agentic_warmup(make(), 64, true, 2.0).unwrap();
+    let (cold, _) = run(
+        ReplayRuntimeInput::Workload(cold_driver),
+        Backend::Vllm,
+        64,
+        false,
+        500.0,
+    );
+    let (warm, _) = run(
+        ReplayRuntimeInput::Workload(warm_driver),
+        Backend::Vllm,
+        64,
+        false,
+        500.0,
+    );
+    // Warmup sends primer and prefix requests before the measured window.
+    assert!(!warm.agentic_phases.as_ref().unwrap().requests.is_empty());
+    // The measured work is the same, so only warmup allocations differ.
+    let cold = cold.kv_eviction.unwrap();
+    let warm = warm.kv_eviction.unwrap();
+    assert!(cold.allocated_blocks > 0);
+    assert_eq!(warm, cold, "warmup allocations must not count");
+}

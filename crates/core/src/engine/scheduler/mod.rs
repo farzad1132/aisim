@@ -385,6 +385,21 @@ impl EngineCore {
         }
     }
 
+    /// Count G1 allocations and evictions into `counters`. Returns `false`
+    /// for SGLang, whose radix cache does not count them.
+    pub(crate) fn set_kv_eviction_counters(
+        &mut self,
+        counters: crate::engine::SharedKvEvictionCounters,
+    ) -> bool {
+        match self {
+            Self::Vllm(core) => {
+                core.set_kv_eviction_counters(counters);
+                true
+            }
+            Self::Sglang(_) => false,
+        }
+    }
+
     pub(crate) fn set_g3_offload(
         &mut self,
         registry: crate::engine::g3_offload::SharedG3Tier,

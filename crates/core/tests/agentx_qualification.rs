@@ -734,6 +734,12 @@ fn snapshot_warmup_and_profile_reports_are_pinned() {
                 let mut per_request = serde_json::to_value(&report.per_request).unwrap();
                 remove_lineage(&mut report_json);
                 remove_lineage(&mut per_request);
+                // The eviction summary is additive too; keep every other field pinned.
+                report_json
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("kv_eviction")
+                    .expect("vLLM replays report G1 eviction");
                 let lifecycle = report.agentic_lifecycle.as_ref().unwrap();
                 let mut hasher = blake3::Hasher::new();
                 hasher.update(report_json.to_string().as_bytes());

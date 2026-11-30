@@ -48,6 +48,9 @@ pub struct ReplayReport {
     /// from cache reuse ratios; an unfinished pass at a replay cutoff is excluded.
     pub committed_prefill_tokens: u64,
     pub g3_offload: Option<crate::engine::G3Stats>,
+    /// G1 blocks allocated and evicted under memory pressure by every vLLM
+    /// rank, summed over roles; `None` without a vLLM block pool.
+    pub kv_eviction: Option<crate::engine::KvEvictionStats>,
     /// Pulls of the pool that configures `kvcr`: aggregated, or prefill in P/D.
     pub kvcr: Option<crate::engine::KvcrStats>,
     /// Cluster-shared G2 pools; private G2 caches are not listed.
@@ -504,6 +507,9 @@ impl Serialize for ReplayReport {
         map.serialize_entry("committed_prefill_tokens", &self.committed_prefill_tokens)?;
         if let Some(g3) = &self.g3_offload {
             map.serialize_entry("g3_offload", g3)?;
+        }
+        if let Some(kv_eviction) = &self.kv_eviction {
+            map.serialize_entry("kv_eviction", kv_eviction)?;
         }
         if let Some(kvcr) = &self.kvcr {
             map.serialize_entry("kvcr", kvcr)?;
@@ -1128,6 +1134,7 @@ impl SlaThresholds {
 pub struct TraceCollector {
     completion_feedback: Option<feedback::CompletionFeedback>,
     pub(crate) g3_offload: Option<crate::engine::G3Stats>,
+    pub(crate) kv_eviction: Option<crate::engine::KvEvictionStats>,
     pub(crate) kvcr: Option<crate::engine::KvcrStats>,
     pub(crate) g2_domains: Vec<G2DomainStats>,
     committed_prefill_tokens: u64,
@@ -1181,6 +1188,7 @@ pub struct TraceCollector {
     agentic_phases: Option<AgenticPhaseEvidence>,
     agentic_profile: Option<crate::replay::loadgen::AgenticProfileReport>,
     g3_profile_baseline: Option<crate::engine::G3Stats>,
+    kv_eviction_baseline: Option<crate::engine::KvEvictionStats>,
     agentic_lifecycle: Option<AgenticLifecycleTranscript>,
     agentic_play_outcomes: Option<Vec<AgenticPlayOutcome>>,
 }
@@ -1490,6 +1498,14 @@ impl TraceCollector {
 
     pub(crate) fn set_g3_profile_baseline(&mut self, baseline: Option<crate::engine::G3Stats>) {
         self.g3_profile_baseline = baseline;
+    }
+
+    /// Exclude the allocations and evictions before the measured window.
+    pub(crate) fn set_kv_eviction_baseline(
+        &mut self,
+        baseline: Option<crate::engine::KvEvictionStats>,
+    ) {
+        self.kv_eviction_baseline = baseline;
     }
 
     pub fn set_agentic_lifecycle(&mut self, transcript: AgenticLifecycleTranscript) {
@@ -2171,6 +2187,9 @@ impl TraceCollector {
             g3_offload: self
                 .g3_offload
                 .map(|stats| g3_since(stats, self.g3_profile_baseline.as_ref())),
+            kv_eviction: self
+                .kv_eviction
+                .map(|stats| stats.since(self.kv_eviction_baseline.as_ref())),
             kvcr: self.kvcr,
             g2_domains: self.g2_domains.clone(),
             request_counts: TraceRequestCounts {

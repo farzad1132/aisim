@@ -210,6 +210,7 @@ where
         if let Some(config) = factory.kvcr_config.clone() {
             factory.kvcr = Some(crate::engine::kvcr::KvcrRegistry::new(config));
         }
+        factory.kv_eviction = Some(Arc::default());
         let mut component = Self {
             stage,
             _pass_mode: pass_mode,
@@ -285,6 +286,12 @@ where
             .g3_tier
             .as_ref()
             .map(|r| r.lock().unwrap().snapshot())
+    }
+
+    /// G1 allocation and eviction totals of every worker this component has
+    /// built, including removed ones; `None` without a vLLM block pool.
+    pub(crate) fn kv_eviction_stats(&self) -> Option<crate::engine::KvEvictionStats> {
+        self.factory.kv_eviction.as_ref()?.snapshot()
     }
 
     pub(crate) fn kvcr_stats(&self) -> Option<crate::engine::KvcrStats> {

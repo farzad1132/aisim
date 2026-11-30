@@ -1486,6 +1486,8 @@ where
         }
         self.collector
             .set_g3_profile_baseline(self.engine.g3_stats());
+        self.collector
+            .set_kv_eviction_baseline(self.engine.kv_eviction_stats());
         self.collector.set_agentic_phases(
             self.admission
                 .agentic_phase_evidence()
@@ -1999,6 +2001,7 @@ where
             self.collector.set_agentic_graph(identity);
         }
         self.collector.g3_offload = self.engine.g3_stats();
+        self.collector.kv_eviction = self.engine.kv_eviction_stats();
         self.collector.kvcr = self.engine.kvcr_stats();
         self.collector.g2_domains = self.engine.g2_domains();
         if let Some(snapshots) = self.admission.agentic_snapshot_evidence() {

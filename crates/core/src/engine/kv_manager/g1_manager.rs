@@ -127,6 +127,13 @@ impl G1Manager {
         self.inner.set_belady_oracle(oracle);
     }
 
+    pub(crate) fn set_eviction_counters(
+        &mut self,
+        counters: crate::engine::SharedKvEvictionCounters,
+    ) {
+        self.inner.set_eviction_counters(counters);
+    }
+
     /// Hold each G1 block a host store reads until its copy completes, instead
     /// of letting a new owner write it behind a fence.
     pub(crate) fn hold_native_store_sources(&mut self, order: SourceReleaseOrder) {

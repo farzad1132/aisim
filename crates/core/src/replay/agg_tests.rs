@@ -1018,3 +1018,45 @@ fn native_replay_retracts_readmits_and_finishes_deterministically() {
         assert_eq!(run(), run());
     }
 }
+
+#[test]
+fn kv_eviction_summary_counts_evictions_only_under_memory_pressure() {
+    let replay = |num_gpu_blocks: usize| {
+        let rank = json!({
+            "num_gpu_blocks": num_gpu_blocks, "block_size": 4, "max_num_seqs": 1,
+            "max_num_batched_tokens": 8,
+            "timing_model": {"type": "fixed", "prefill_ms": 1.0, "decode_ms": 0.0},
+        });
+        // Distinct prompts, one at a time: each cached prompt block can only be evicted.
+        let requests = (0..4u32)
+            .map(|id| {
+                json!({"id": id.to_string(), "arrival_time_ms": f64::from(id) * 2.0,
+                        "input_tokens": 4, "input_token_ids": [id * 4 + 1, id * 4 + 2, id * 4 + 3, id * 4 + 4],
+                        "output_tokens": 0})
+            })
+            .collect::<Vec<_>>();
+        let spec = serde_json::from_value(json!({
+            "topology": {"kind": "aggregated", "workers": {"initial_workers": 1}},
+            "engine": {"rank": rank}, "requests": requests,
+        }))
+        .unwrap();
+        run_engine_replay(spec).unwrap()
+    };
+    let tiny = replay(1);
+    let huge = replay(64);
+    assert_eq!(tiny.request_counts.completed_requests, 4);
+    let (pressured, roomy) = (tiny.kv_eviction.unwrap(), huge.kv_eviction.unwrap());
+    assert_eq!(pressured.allocated_blocks, roomy.allocated_blocks);
+    assert_eq!(
+        pressured.evicted_blocks, 3,
+        "each later prompt evicts the previous one"
+    );
+    assert_eq!(pressured.evicted_state_blocks, 0);
+    assert_eq!(roomy.evicted_blocks, 0);
+    assert_eq!(roomy.eviction_rate(), Some(0.0));
+    let summary = serde_json::to_value(&tiny).unwrap();
+    assert_eq!(
+        summary["kv_eviction"],
+        serde_json::to_value(pressured).unwrap()
+    );
+}

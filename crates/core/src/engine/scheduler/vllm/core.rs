@@ -941,6 +941,13 @@ impl VllmCore {
         self.belady_oracle = Some(oracle);
     }
 
+    pub(crate) fn set_kv_eviction_counters(
+        &mut self,
+        counters: crate::engine::SharedKvEvictionCounters,
+    ) {
+        self.kv_manager.set_eviction_counters(counters);
+    }
+
     pub(crate) fn set_g3_offload(
         &mut self,
         registry: crate::engine::g3_offload::SharedG3Tier,

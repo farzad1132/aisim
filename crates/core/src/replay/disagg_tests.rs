@@ -4565,3 +4565,47 @@ fn prefill_placement_receives_replay_hashes_in_both_handoff_orders(
     .unwrap();
     assert_eq!(*seen.borrow(), expected);
 }
+
+#[rstest::rstest]
+#[case(EngineType::Vllm)]
+#[case(EngineType::Sglang)]
+fn disagg_kv_eviction_summary_counts_both_vllm_roles(#[case] engine_type: EngineType) {
+    let mut config = match engine_type {
+        EngineType::Vllm => disagg_config(),
+        EngineType::Sglang => sglang_disagg_config(),
+        EngineType::Trtllm => unreachable!(),
+    };
+    config.num_prefill_workers = 1;
+    config.num_decode_workers = 1;
+    let requests = (0..3u32)
+        .map(|i| DirectRequest {
+            tokens: vec![i + 1; 128],
+            max_output_tokens: 2,
+            uuid: Some(Uuid::from_u128(90_100 + u128::from(i))),
+            arrival_timestamp_ms: Some(f64::from(i) * 100.0),
+            ..Default::default()
+        })
+        .collect();
+    let report = run_trace_with_details(&config, requests, None);
+    assert_eq!(report.request_counts.completed_requests, 3);
+    match engine_type {
+        EngineType::Vllm => {
+            let stats = report.kv_eviction.unwrap();
+            // Each 128-token prompt takes two 64-token blocks on prefill and
+            // at least two more on decode.
+            assert!(
+                stats.allocated_blocks >= 12,
+                "prefill and decode must both count: {stats:?}"
+            );
+        }
+        _ => {
+            assert!(report.kv_eviction.is_none());
+            assert!(
+                serde_json::to_value(&report)
+                    .unwrap()
+                    .get("kv_eviction")
+                    .is_none()
+            );
+        }
+    }
+}

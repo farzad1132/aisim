@@ -475,6 +475,8 @@ pub(crate) struct VllmBlockPool {
     hold_sources: bool,
     source_release: SourceReleaseOrder,
     belady: Option<Box<BeladyCandidates>>,
+    /// Allocation and eviction totals shared by every pool of the role.
+    eviction_counters: Option<crate::engine::SharedKvEvictionCounters>,
 }
 
 impl VllmBlockPool {
@@ -500,7 +502,21 @@ impl VllmBlockPool {
             hold_sources: false,
             source_release: SourceReleaseOrder::TailFirst,
             belady: None,
+            eviction_counters: None,
         }
+    }
+
+    /// Count this pool's fresh allocations and evictions into `counters`.
+    pub(crate) fn set_eviction_counters(
+        &mut self,
+        counters: crate::engine::SharedKvEvictionCounters,
+    ) {
+        counters.mark_attached();
+        self.eviction_counters = Some(counters);
+    }
+
+    pub(crate) fn eviction_counters(&self) -> Option<&crate::engine::SharedKvEvictionCounters> {
+        self.eviction_counters.as_ref()
     }
 
     /// Hold every copy a pending transfer reads until that transfer is
@@ -1126,6 +1142,12 @@ impl VllmBlockPool {
             "pool reserved-capacity underflow"
         );
         self.reserved -= reservation.fresh.len();
+        if let Some(counters) = &self.eviction_counters
+            && reservation.fresh.len() > 0
+        {
+            // Unused fresh blocks were never allocated; their evictions stand.
+            counters.return_unused(reservation.fresh.len() as u64);
+        }
         self.free.extend(reservation.fresh);
     }
 
@@ -1369,14 +1391,22 @@ impl VllmBlockPool {
     ) -> FreshCapacity {
         let from_free = fresh - needed_evictions;
         let mut capacity = self.free.take_tail(from_free);
+        let (mut evicted_blocks, mut evicted_state_blocks) = (0u64, 0u64);
         while capacity.len() < fresh {
             let evicted = self.evict_one();
             if let Some(hash) = evicted.removed_hash {
                 removed.push(hash);
             }
+            evicted_blocks += evicted.blocks as u64;
+            if evicted.state {
+                evicted_state_blocks += evicted.blocks as u64;
+            }
             for _ in 0..evicted.blocks {
                 capacity.push(evicted.source_reuse);
             }
+        }
+        if let Some(counters) = &self.eviction_counters {
+            counters.record(fresh as u64, evicted_blocks, evicted_state_blocks);
         }
         // A grouped copy may free more blocks than the reservation needs.
         let surplus = capacity.len() - fresh;
@@ -1964,6 +1994,7 @@ impl VllmBlockPool {
             removed_hash,
             source_reuse,
             blocks: self.forget_weight(id),
+            state: matches!(hash, CacheKey::State { .. }),
         }
     }
 }
@@ -1972,6 +2003,8 @@ struct EvictedCapacity {
     removed_hash: Option<SequenceHash>,
     source_reuse: Option<SourceReuseDependency>,
     blocks: usize,
+    /// The victim was a state copy rather than token KV.
+    state: bool,
 }
 
 fn unique_pending_dependencies(
@@ -2282,6 +2315,94 @@ mod tests {
         assert_eq!(evicted_token.removed, vec![7]);
         pool.cancel(evicted_token.reservation);
         pool.assert_lru_consistent();
+    }
+
+    #[test]
+    fn eviction_counters_split_token_and_state_evictions() {
+        let counters = crate::engine::SharedKvEvictionCounters::default();
+        assert_eq!(counters.snapshot(), None, "no pool attached yet");
+        let mut pool = VllmBlockPool::new(3);
+        pool.set_eviction_counters(std::sync::Arc::clone(&counters));
+        let state_key = CacheKey::State { prefix: 5, slot: 0 };
+        // LRU order after release: token 5, state, token 9.
+        let token = cached_key(&mut pool, CacheKey::Token(5));
+        let state = cached_key(&mut pool, state_key);
+        let unrelated = cached_key(&mut pool, CacheKey::Token(9));
+        for id in [token, state, unrelated] {
+            pool.release(id);
+        }
+        let stats = counters.snapshot().unwrap();
+        assert_eq!((stats.allocated_blocks, stats.evicted_blocks), (3, 0));
+        assert_eq!(stats.eviction_rate(), Some(0.0));
+
+        // A failed reservation changes nothing.
+        assert!(pool.reserve(&[], 4).is_none());
+        assert_eq!(counters.snapshot(), Some(stats));
+
+        let outcome = reserve(&mut pool, &[], 2);
+        assert_eq!(outcome.removed, vec![5]);
+        let stats = counters.snapshot().unwrap();
+        assert_eq!(
+            stats,
+            crate::engine::KvEvictionStats {
+                allocated_blocks: 5,
+                evicted_blocks: 2,
+                evicted_state_blocks: 1,
+            }
+        );
+        assert_eq!(stats.eviction_rate(), Some(0.4));
+        // Cancelling returns the two unused blocks but keeps their evictions.
+        pool.cancel(outcome.reservation);
+        assert_eq!(
+            counters.snapshot().unwrap(),
+            crate::engine::KvEvictionStats {
+                allocated_blocks: 3,
+                evicted_blocks: 2,
+                evicted_state_blocks: 1,
+            }
+        );
+        pool.assert_lru_consistent();
+    }
+
+    #[test]
+    fn discarding_an_obsolete_state_is_not_an_eviction() {
+        let counters = crate::engine::SharedKvEvictionCounters::default();
+        let mut pool = VllmBlockPool::new(2);
+        pool.set_eviction_counters(std::sync::Arc::clone(&counters));
+        let state = cached_key(&mut pool, CacheKey::State { prefix: 5, slot: 0 });
+        pool.release(state);
+        assert!(pool.discard_inactive_state(state));
+        let outcome = reserve(&mut pool, &[], 2);
+        let stats = counters.snapshot().unwrap();
+        assert_eq!((stats.allocated_blocks, stats.evicted_blocks), (3, 0));
+        pool.cancel(outcome.reservation);
+        assert_eq!(counters.snapshot().unwrap().allocated_blocks, 1);
+    }
+
+    #[test]
+    fn eviction_stats_subtract_a_baseline_and_combine_roles() {
+        let stats = |a, e, s| crate::engine::KvEvictionStats {
+            allocated_blocks: a,
+            evicted_blocks: e,
+            evicted_state_blocks: s,
+        };
+        assert_eq!(stats(10, 6, 2).since(Some(&stats(4, 1, 1))), stats(6, 5, 1));
+        assert_eq!(stats(10, 6, 2).since(None), stats(10, 6, 2));
+        assert_eq!(stats(1, 1, 0).combined(stats(2, 0, 0)), stats(3, 1, 0));
+        assert_eq!(stats(0, 0, 0).eviction_rate(), None);
+        assert_eq!(
+            serde_json::to_value(stats(4, 1, 0)).unwrap(),
+            serde_json::json!({
+                "allocated_blocks": 4,
+                "evicted_blocks": 1,
+                "evicted_state_blocks": 0,
+                "eviction_rate": 0.25,
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(stats(0, 0, 0)).unwrap()["eviction_rate"],
+            serde_json::Value::Null
+        );
     }
 
     #[test]

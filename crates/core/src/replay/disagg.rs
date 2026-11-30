@@ -3513,6 +3513,8 @@ where
         if let Some(telemetry) = &mut self.telemetry {
             telemetry.reset_counters();
         }
+        self.collector
+            .set_kv_eviction_baseline(self.kv_eviction_stats());
         self.collector.set_agentic_phases(
             self.admission
                 .agentic_phase_evidence()
@@ -4247,6 +4249,17 @@ where
         }
     }
 
+    /// G1 allocation and eviction totals of both roles.
+    fn kv_eviction_stats(&self) -> Option<crate::engine::KvEvictionStats> {
+        match (
+            self.prefill_engine.kv_eviction_stats(),
+            self.decode_engine.kv_eviction_stats(),
+        ) {
+            (Some(prefill), Some(decode)) => Some(prefill.combined(decode)),
+            (prefill, decode) => prefill.or(decode),
+        }
+    }
+
     fn run_to_completion(&mut self) -> Result<()> {
         while let ReplayStepOutcome::Settled { .. } = self.step()? {}
         if !self.drive_finalized {
@@ -4295,6 +4308,7 @@ where
         if let Some(outcomes) = self.admission.agentic_play_outcomes() {
             self.collector.set_agentic_play_outcomes(outcomes);
         }
+        self.collector.kv_eviction = self.kv_eviction_stats();
         self.collector.set_runtime_evidence(self.evidence.finish());
         // Only the prefill pool can configure KVCR.
         self.collector.kvcr = self.prefill_engine.kvcr_stats();
