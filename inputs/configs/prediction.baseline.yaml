@@ -1,0 +1,28 @@
+engine:
+  mode: aggregated
+  model: google/gemma-4-26B-A4B
+  hardware: rtx_pro_6000_server
+  backend: vllm
+  backend_version: "0.32.0"
+  # npcpd-agg4a: FP8 W8A8 checkpoint, --kv-cache-dtype fp8, --max-model-len 131072
+  gemm_quant_mode: fp8
+  moe_quant_mode: fp8
+  kvcache_quant_mode: fp8
+  context_length: 131072
+  # npcpd-agg4a runs TRITON_ATTN. MoE stays on default: the 0.32.0 data has no
+  # Triton kernel for ModelOpt FP8 MoE, so AISim uses FlashInfer CUTLASS timings.
+  attention_backend: triton
+  workers:
+    aggregated:
+      scheduler:
+        max_batched_tokens: 4096  # --max-num-batched-tokens
+  
+traffic:
+  source:
+    type: trace
+    paths:
+      - /home/farzad/aisim/inputs/traces/31_10_2026_mooncake_npc_replay_pr354.no_salt.hashed_b64.jsonl
+    format: mooncake
+    block_size: 64
+  load:
+    type: trace_timestamps
