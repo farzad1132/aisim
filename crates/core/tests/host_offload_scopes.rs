@@ -14,7 +14,7 @@ use aisim_core::engine::{
 };
 use aisim_core::replay::{
     G2DomainStats, ReplayCaptureOptions, ReplayDeterminism, ReplayEngineFactory, ReplayReport,
-    ReplaySpec, Replayer,
+    ReplaySpec, ReplayTerminalStatus, Replayer,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -155,14 +155,46 @@ fn attention_dp_ranks_share_g2_only_in_cluster_scope() {
             }],
         ),
     ] {
-        let engine = json!({"dp_size": 2, "rank": rank(host(scope))});
-        let report = run(aggregated(2), engine, requests(4, "dp_rank")).unwrap();
-        assert_eq!(report.request_counts.completed_requests, 4);
-        assert_eq!(host_reuse(&report), reuse.map(Some), "{scope}");
-        assert_eq!(report.g2_domains, domains, "{scope}");
-        let json = serde_json::to_value(&report).unwrap();
-        assert_eq!(json.get("g2_domains").is_some(), scope == "cluster_shared");
+        // MTP stores and restores the same prompt blocks on these workers.
+        for mtp in [false, true] {
+            let mut rank = rank(host(scope));
+            if mtp {
+                canonical_mtp(&mut rank, 2);
+            }
+            let engine = json!({"dp_size": 2, "rank": rank});
+            let requests = requests(4, "dp_rank");
+            let report = run_with(&timed_factory(), aggregated(2), engine, requests).unwrap();
+            assert_eq!(report.request_counts.completed_requests, 4);
+            assert_eq!(host_reuse(&report), reuse.map(Some), "{scope} mtp={mtp}");
+            assert_eq!(report.g2_domains, domains, "{scope} mtp={mtp}");
+            let json = serde_json::to_value(&report).unwrap();
+            assert_eq!(json.get("g2_domains").is_some(), scope == "cluster_shared");
+        }
     }
+}
+
+#[test]
+fn mtp_on_an_aggregated_shared_pool_completes_when_g1_holds_two_requests() {
+    // Six G1 blocks, MTP depth 1 and a shared pool that stores one block per
+    // second and holds its G1 sources meanwhile. `c` repeats `a`'s prompt, so
+    // it waits at the queue head for `a`'s store, holding no G1, and then
+    // needs more room than the landed loads of `b` and `d` leave. Those two
+    // run first.
+    let pool = json!({
+        "scope": "cluster_shared", "kv_layout_id": "test-tp1", "num_host_blocks": 16,
+        "d2h_bandwidth_gbps": 0.001, "h2d_bandwidth_gbps": 1.0,
+    });
+    let mut rank = small_rank(6, 2, 16, json!({"native_host_offload": pool}));
+    canonical_mtp(&mut rank, 1);
+    let requests = token_ranges(&[
+        ("a", 0.0, 101, 12, 1),
+        ("b", 0.0, 1, 8, 9),
+        ("c", 0.0, 101, 12, 1),
+        ("d", 0.0, 1, 8, 9),
+    ]);
+    let engine = json!({"rank": rank});
+    let report = run_with(&timed_factory(), aggregated(1), engine, requests).unwrap();
+    assert_eq!(report.request_counts.completed_requests, 4);
 }
 
 #[test]
@@ -1087,12 +1119,17 @@ fn an_engine_joining_a_warm_shared_pool_publishes_its_residency() {
     assert!(consumer.is_drained());
 }
 
-#[test]
-fn v0_32_admits_a_waiter_that_holds_g1_before_one_that_holds_none() {
+/// vLLM v0.32 schedules a waiter that holds G1 for a load before the others.
+/// The v0.24 rules keep the order of the first skip, and a waiter that must
+/// wait yields to one that holds G1.
+#[rstest::rstest]
+fn a_waiter_that_holds_g1_runs_before_one_that_must_wait(
+    #[values("offloading_v0_32", "offloading_v0_24")] connector: &str,
+) {
     // Six 4-token G1 blocks and enough G2 to keep every prompt; H2D moves a
     // 1 MB block in 10 ms.
     let mut rank = rank(json!({
-        "connector": "offloading_v0_32", "num_host_blocks": 16, "h2d_bandwidth_gbps": 0.1,
+        "connector": connector, "num_host_blocks": 16, "h2d_bandwidth_gbps": 0.1,
     }));
     rank["num_gpu_blocks"] = json!(6);
     let requests = trace(&[
@@ -1115,4 +1152,28 @@ fn v0_32_admits_a_waiter_that_holds_g1_before_one_that_holds_none() {
     // loads its third over [141, 151).
     assert_eq!(terminal_ms(&report, "c"), 141.0);
     assert_eq!(terminal_ms(&report, "b"), 152.0);
+}
+
+/// Speculative emission takes the next token's blocks when it samples it. A
+/// request that outgrows G1 is rejected, and not resumed without end, also
+/// when a host load restores it each time it is preempted.
+#[test]
+fn a_host_load_does_not_resume_a_speculative_request_that_outgrew_g1() {
+    // 12 prompt tokens and 6 outputs: the 17th token needs a fifth block.
+    let pool = json!({"num_host_blocks": 16, "d2h_bandwidth_gbps": 0.001});
+    let mut rank = small_rank(4, 2, 16, json!({"native_host_offload": pool}));
+    canonical_mtp(&mut rank, 1);
+    let spec = json!({
+        "version": 1, "topology": disaggregated(1), "record_per_request": true,
+        "engine": {"rank": rank, "prefill": {"rank": rank}, "decode": {"rank": rank}},
+        "requests": token_ranges(&[("grows", 0.0, 1, 12, 6)]),
+        // A request that still resumed without end would run into this.
+        "max_sim_time_ms": 8_000.0,
+    });
+    let spec: ReplaySpec = serde_json::from_value(spec).unwrap();
+    let report = (Replayer::new(spec, timed_factory()).unwrap().run()).unwrap();
+    let ended = (report.per_request.iter())
+        .map(|record| record.terminal_status)
+        .collect::<Vec<_>>();
+    assert_eq!(ended, [ReplayTerminalStatus::Rejected]);
 }

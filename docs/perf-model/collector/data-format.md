@@ -95,6 +95,8 @@ For a schema-2 collection event assembled from a measured campaign:
 | Field | Meaning |
 |---|---|
 | `rows` | Rows from this event retained in the shipped table. |
+| `classified_failures` | Count of classified case failures in this event. Use a non-negative integer, or omit the field or use `null` if the count is unreported. |
+| `runtime` | Optional runtime override for this event. Supply a mapping with nonempty `framework` and `version` strings. Omitting it uses the top-level runtime. |
 | `source_campaign_rows` | Optional original campaign row count; must be at least `rows`. |
 | `source_campaign_status` | Optional original campaign status, `complete` or `partial`. |
 

@@ -288,7 +288,9 @@ OP/SOL timing. FPM interpolation and regression are unsupported candidates for
 these schemes, except that an explicit vLLM `fpm_regression` request prices an
 MTP scheme at the depth it was fitted at (see
 [engine replay timing](#engine-replay-timing)) and is selected as for legacy
-`nextn`. Otherwise an explicit FPM request with
+`nextn`, and an explicit `fpm_learned` request prices it at the depth its
+artifact was trained at (see
+[learned MTP](fpm_ml/configuration.md#mtp-speculative-decoding)). Otherwise an explicit FPM request with
 `fallback_policy="deny"` fails;
 `auto` or an explicit mode with `fallback_policy="allow"` can select a supported
 OP candidate while preserving the complete speculative identity. They do not
@@ -954,8 +956,10 @@ is not modeled), so it does not. Every aggregated worker whose engine runs
 attention DP above one also needs cross-rank aggregated. A regression store is
 ready with a usable fit and a learned store when the forest has it. It rejects
 a rank hosting the vision encoder, a speculation scheme other than MTP,
-`nextn > 0` or MTP for a learned model or a non-vLLM regression (SGLang's
-telemetry reports an MTP decode request's extend as 1), bounded decoder replay,
+`nextn > 0` or MTP for a non-vLLM regression (SGLang's telemetry reports an MTP
+decode request's extend as 1) or for a learned model whose artifact records a
+different training depth (see
+[learned MTP](fpm_ml/configuration.md#mtp-speculative-decoding)), bounded decoder replay,
 and an automatic selection that
 would fall back to an untrained regression. Replay also rejects such a role
 whose engine sets a `decode_speedup_ratio` other than 1: replay then prices
@@ -1590,6 +1594,20 @@ replay runs only `pipeline: 1`) or context parallelism.
 `engine.estimator_config.state_snapshot` is rejected: a snapshot belongs to one
 role.
 
+A snapshot's `kv_block_size` is the block size its timing model was built with,
+and a restored role runs exactly that block. For most models it is also vLLM's
+`--block-size`. Gemma 4 on vLLM differs: its
+[automatic state cache](../replay/engine/kv-cache.md#gemma-4-on-vllm) runs the
+global group's block, which vLLM grows to match the sliding layers' page (64
+becomes 128 at TP1 and TP2). A model AISim compiles saves that pool block, a
+deployment saves the requested one, and the saved value does not say which.
+A Gemma 4 vLLM snapshot whose block would change when resolved, whose
+`kv_block_size` is unknown, or whose role cannot resolve one tensor width, is
+therefore rejected; an unknown saved width takes the one tensor width the
+role's search domain allows. At TP4 and above both blocks are equal and the
+snapshot restores. Supporting TP1 and TP2 would
+need the engine and the snapshot to carry both block sizes.
+
 #### Regression and learned snapshots
 
 A Dynamo planner without an `ais_perf_model` role configuration saves an
@@ -1633,7 +1651,7 @@ handled as follows:
 | `tp`, `pp`, `attention_dp`, `moe_tp_size` or `moe_ep_size` `unknown` | The role needs one explicit value for each unknown width, such as `parallelism: {preset: false, tensor: 1, pipeline: 1, attention_data: 1}`; known widths are still pinned. `tp * pp * attention_dp` must equal `deployment_limits.num_gpus` when known. |
 | `deployment_limits.max_kv_tokens` | Required. The role's KV capacity is fixed to that many tokens in whole `kv_block_size` blocks and KV memory is not searched; a different fixed capacity or a `memory_fraction` search is a conflict. |
 | `deployment_limits.max_num_batched_tokens`, `max_num_seqs` | Required. The role's `max_batched_tokens` and `max_sequences` domains keep only values at most the recorded limit; an empty domain is an error. |
-| `nextn > 0` or `speculation: {kind: mtp, params: {depth: N}}` | For a vLLM `fpm_regression` snapshot fitted with either spelling, the depth is pinned as for a native snapshot. Replay accepts only 1–5 draft tokens; larger MTP depths remain valid for cost prediction and snapshot restoration, but replay rejects them. Recommendation uses `engine.nextn` and requires `engine.nextn_accepted`; prediction also accepts `engine.speculation: {kind: mtp, params: {depth: N}, expected_accepted_tokens: A}` at the same depth. Rejected for other backends and for `fpm_learned`. |
+| `nextn > 0` or `speculation: {kind: mtp, params: {depth: N}}` | For a vLLM `fpm_regression` snapshot fitted with either spelling, the depth is pinned as for a native snapshot. Replay accepts only 1–5 draft tokens; larger MTP depths remain valid for cost prediction and snapshot restoration, but replay rejects them. Recommendation uses `engine.nextn` and requires `engine.nextn_accepted`; prediction also accepts `engine.speculation: {kind: mtp, params: {depth: N}, expected_accepted_tokens: A}` at the same depth. An `fpm_learned` snapshot is accepted on any backend; restoration requires its artifact's training depth (`metadata.nextn`) to equal N. Rejected for a regression on other backends. |
 
 A snapshot whose `backend_version` is unset (`null`) is rejected: save the
 deployed version or `"unknown"`. `deployment_limits.num_gpus` and

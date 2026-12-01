@@ -64,6 +64,11 @@ and decode speedup with `require_replay_role(attention_dp, decode_speedup_ratio)
 a width the identity records must match. It prices every pass with model work as
 one iteration, mixed passes and per-request detail included, and rejects phase
 queries and decode passes whose `verify_width` is not the fitted `nextn + 1`.
+To decide before wrapping,
+`engine::missing_iteration_stores(&model, worker_type, attention_dp)` lists the
+workload stores the role needs that the model has not made ready; it is empty
+exactly when those two calls accept the role's stores, so an embedder can keep
+its own pricing instead of failing.
 `TimingModel::predict_vision_ms(&[VisionShape])`
 prices one vision-encoder batch; the default returns `None`, and a rank with
 image work then rejects it rather than treating the encoder as free. The `ais`

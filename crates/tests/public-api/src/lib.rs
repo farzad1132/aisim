@@ -1526,6 +1526,140 @@ mod tests {
         config.estimation_mode = EstimationMode::OpLevel;
         assert!(ForwardPassPerfModel::best_available(config).is_err());
     }
+
+    /// A frozen learned model for a `worker_type` role on `backend`, with one
+    /// store per name in `stores`.
+    fn learned_model(
+        dir: &Path,
+        worker_type: &str,
+        backend: &str,
+        stores: &[&str],
+    ) -> ForwardPassPerfModel {
+        let artifact = dir.join(format!("{worker_type}-{backend}-{}.json", stores.join("-")));
+        let stores = stores
+            .iter()
+            .map(|name| (name.to_string(), serde_json::json!({"baseline": 5.0, "trees": []})))
+            .collect::<serde_json::Map<_, _>>();
+        std::fs::write(
+            &artifact,
+            serde_json::json!({
+                "schema": "aic_fpm_learned_forward_perf", "schema_version": 1,
+                "worker_type": worker_type, "target": "ms",
+                "features": ["num_decode_requests"], "metadata": {}, "stores": stores,
+            })
+            .to_string(),
+        )
+        .unwrap();
+        ForwardPassPerfModel::best_available(
+            serde_json::from_value(serde_json::json!({
+                "model": "test/model", "system": "test-gpu", "backend": backend,
+                "backend_version": "test-version", "worker_type": worker_type,
+                // An unknown width leaves the store checks to the replay role.
+                "attention_dp": "unknown",
+                "estimation_mode": "fpm_learned",
+                "estimator_config": {
+                    "fpm_learned": {"artifact_path": artifact, "adaptation": "frozen"},
+                    "correction": {"enabled": false},
+                },
+            }))
+            .unwrap(),
+        )
+        .unwrap()
+    }
+
+    fn missing(model: &ForwardPassPerfModel, role: &str, attention_dp: u32) -> Vec<String> {
+        let role = serde_json::from_value(serde_json::json!(role)).unwrap();
+        aisim_core::engine::missing_iteration_stores(model, role, attention_dp)
+            .unwrap()
+            .into_iter()
+            .map(|store| {
+                assert!(!store.ready);
+                assert!(store.not_ready_reason.is_some(), "{store:?}");
+                serde_json::to_value(store.workload_kind)
+                    .unwrap()
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn missing_iteration_stores_lists_the_stores_a_role_needs_and_lacks() {
+        let dir = tempfile::tempdir().unwrap();
+        let (prefill, decode, mixed) = ("pure_prefill", "pure_decode", "contains_locally_mixed");
+        let complete = learned_model(dir.path(), "aggregated", "vllm", &[prefill, decode, mixed]);
+        let profiled = learned_model(dir.path(), "aggregated", "vllm", &[prefill, decode]);
+        let sglang = learned_model(dir.path(), "aggregated", "sglang", &[prefill, decode]);
+
+        assert!(missing(&complete, "aggregated", 1).is_empty());
+        assert_eq!(missing(&profiled, "aggregated", 1), [mixed]);
+        // SGLang's scheduler never mixes prefill and decode in one rank pass.
+        assert!(missing(&sglang, "aggregated", 1).is_empty());
+        // Ranks compute different work only at a known attention DP above one.
+        assert_eq!(missing(&complete, "aggregated", 2), ["cross_rank_aggregated"]);
+        assert!(missing(&complete, "aggregated", aisim_core::UNKNOWN_SIZE).is_empty());
+        // A disaggregated role needs only its own pure store.
+        let prefill_only = learned_model(dir.path(), "prefill", "vllm", &[prefill]);
+        let decode_only = learned_model(dir.path(), "decode", "vllm", &[decode]);
+        assert!(missing(&prefill_only, "prefill", 1).is_empty());
+        assert!(missing(&decode_only, "decode", 4).is_empty());
+        // A model's report lists only its own role's stores, so another role
+        // is refused rather than reported ready.
+        let error = aisim_core::engine::missing_iteration_stores(
+            &prefill_only,
+            serde_json::from_value(serde_json::json!("aggregated")).unwrap(),
+            1,
+        )
+        .unwrap_err();
+        assert!(
+            format!("{error:#}").contains("built for a prefill worker"),
+            "{error:#}"
+        );
+        // A zero width is invalid, as in the canonical identity.
+        let error = aisim_core::engine::missing_iteration_stores(
+            &complete,
+            serde_json::from_value(serde_json::json!("aggregated")).unwrap(),
+            0,
+        )
+        .unwrap_err();
+        assert!(
+            format!("{error:#}").contains("attention_dp must be positive"),
+            "{error:#}"
+        );
+    }
+
+    #[test]
+    fn missing_iteration_stores_is_empty_exactly_when_fitted_timing_accepts_the_role() {
+        use aisim_core::engine::FittedIterationTiming;
+        use std::sync::Arc;
+
+        let dir = tempfile::tempdir().unwrap();
+        let (prefill, decode, mixed) = ("pure_prefill", "pure_decode", "contains_locally_mixed");
+        let complete = Arc::new(learned_model(
+            dir.path(),
+            "aggregated",
+            "vllm",
+            &[prefill, decode, mixed],
+        ));
+        let profiled = Arc::new(learned_model(dir.path(), "aggregated", "vllm", &[prefill, decode]));
+
+        assert!(missing(&complete, "aggregated", 1).is_empty());
+        let timing = FittedIterationTiming::from_model(Arc::clone(&complete)).unwrap();
+        timing.require_replay_role(1, 1.0).unwrap();
+        // The identity's width is unknown, so attention DP 2 fails on the
+        // cross-rank store itself, as the query reports.
+        assert_eq!(missing(&complete, "aggregated", 2), ["cross_rank_aggregated"]);
+        let error = timing.require_replay_role(2, 1.0).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("cross_rank_aggregated"),
+            "{error:#}"
+        );
+
+        assert!(!missing(&profiled, "aggregated", 1).is_empty());
+        let error = FittedIterationTiming::from_model(profiled).err().unwrap();
+        assert!(format!("{error:#}").contains("contains_locally_mixed"), "{error:#}");
+    }
 }
 
 /// Exhaustive downstream literals for the coordinated 0.13 report migration.

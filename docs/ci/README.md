@@ -567,6 +567,18 @@ earlier one fails, and is skipped only when installation failed or the job was
 cancelled. Only `contracts` checks out the full Git history, which the
 repository-root tests read; the other jobs fetch the tested commit alone.
 
+Each job installs the test wheel with the dependency versions in
+`python/aisim/uv.lock`. The install step exports the lock with
+`uv export --locked` and gives the export to `uv pip install` as constraints.
+After the op-latency prefetch, `scripts/ci/check_locked_versions.py` fails the
+job when an installed version differs from the lock. The contracts job installs
+its script dependency groups with the same constraints and checks them again. If the lock does not match
+`python/aisim/pyproject.toml`, the export fails. Run
+`uv lock --project python/aisim` and commit the result. Some jobs still install
+the newest versions that the package allows, as a user installation does. They
+are the jobs that build AISim with `pip install './python/aisim[dev]'`,
+Platform Wheels, and the nightly installed-wheel smoke test.
+
 The `integration-build` shard's support-matrix tests include the required native FPE probes from
 `.github/fpe-required-probes.json`. Resolved identities must be unique under the
 nightly qualifier's identity fields. Each identity must exist in the live matrix

@@ -1340,6 +1340,7 @@ def test_predictor_layout_rejects_multiple_baseline_apis(adapters):
 
 @pytest.mark.parametrize("systems_root", [None, "", "composed"])
 def test_point_mode_applies_systems_root_before_prediction(tmp_path, monkeypatch, systems_root):
+    pytest.importorskip("aisim._runtime")
     pytest.importorskip("aisim_core.sdk.perf_database")
     original_root = tmp_path / "original"
     original_root.mkdir()

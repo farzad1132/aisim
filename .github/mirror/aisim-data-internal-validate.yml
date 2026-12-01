@@ -62,7 +62,7 @@ jobs:
           python-version: "3.12"
 
       - name: Install validator dependencies
-        run: pip install pydantic==2.12.5 pyarrow==24.0.0 pyyaml
+        run: pip install pydantic==2.13.5 pyarrow==25.0.1 pyyaml
 
       - name: Validate with the shared validator
         env:

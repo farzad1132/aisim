@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import http.client
 import io
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 import zipfile
@@ -442,6 +444,24 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
+RETRY_ATTEMPTS = 5
+RETRY_STATUSES = {500, 502, 503, 504}
+
+
+def with_retry(call, *, attempts: int = RETRY_ATTEMPTS, sleep=time.sleep):
+    """Run ``call`` retrying transient failures with 2, 4, 8, 16 s backoff."""
+    for attempt in range(attempts):
+        try:
+            return call()
+        except (urllib.error.URLError, http.client.RemoteDisconnected, TimeoutError) as exc:
+            # HTTPError is a URLError subclass: only retry transient statuses.
+            if isinstance(exc, urllib.error.HTTPError) and exc.code not in RETRY_STATUSES:
+                raise
+            if attempt == attempts - 1:
+                raise
+        sleep(2 ** (attempt + 1))
+
+
 def api(path: str, *, binary=False, max_bytes=64 * 1024 * 1024):
     request = urllib.request.Request(
         "https://api.github.com/repos/" + REPO + "/" + path,
@@ -452,7 +472,7 @@ def api(path: str, *, binary=False, max_bytes=64 * 1024 * 1024):
         },
     )
     try:
-        response = urllib.request.build_opener(NoRedirect).open(request, timeout=60)
+        response = with_retry(lambda: urllib.request.build_opener(NoRedirect).open(request, timeout=60))
     except urllib.error.HTTPError as exc:
         if exc.code != 302 or not binary:
             raise
@@ -460,7 +480,7 @@ def api(path: str, *, binary=False, max_bytes=64 * 1024 * 1024):
         url = exc.headers["Location"]
         if not url.startswith("https://"):
             raise ValueError("insecure artifact redirect") from exc
-        response = urllib.request.urlopen(url, timeout=60)
+        response = with_retry(lambda: urllib.request.urlopen(url, timeout=60))
     with response:
         body = response.read(max_bytes + 1)
     if len(body) > max_bytes:

@@ -154,6 +154,11 @@
             "TileRT"
           ]
         },
+        "tokenspeed": {
+          "aliases": [
+            "TokenSpeed"
+          ]
+        },
         "nccl": {
           "aliases": [],
           "note": "communication library; op-latency only"

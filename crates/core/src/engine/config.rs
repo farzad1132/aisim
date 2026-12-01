@@ -1037,7 +1037,8 @@ pub(crate) struct ConnectorRules {
     pub(crate) preemption_waits_for_all: bool,
     /// The scheduler admits a waiting request that holds G1 for a load
     /// before every other waiter (`kv_holding_waiting`). Otherwise skipped
-    /// requests keep the order of their first skip (`skipped_waiting`).
+    /// requests keep the order of their first skip (`skipped_waiting`), and
+    /// one that must wait for room yields to those that hold G1 for a load.
     pub(crate) admits_kv_holders_first: bool,
     /// Under `launch`, a finished load waits for a later pass to poll the
     /// connector, and its copy starts at this point of the pass that issued
@@ -1242,7 +1243,7 @@ impl PassLaunchConfig {
 pub struct StateCacheConfig {
     /// Bytes occupied by one physical working state or snapshot.
     pub bytes_per_request: usize,
-    /// Present when the state is a sliding window (DeepSeek V4) rather than a
+    /// Present when the state is a sliding window (DeepSeek V4, Gemma 4) rather than a
     /// recurrent state: vLLM can then resume at any retained aligned boundary
     /// the request passed, not only where a step ended.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2307,11 +2308,6 @@ impl EngineConfig {
                 ensure!(
                     self.async_scheduling != Some(true),
                     "native_host_offload with MTP requires async_scheduling=false"
-                );
-                ensure!(
-                    host_offload.scope == G2Scope::DpRankLocal
-                        || self.worker_type != WorkerType::Aggregated,
-                    "native_host_offload with aic_nextn on an aggregated worker requires dp_rank_local scope"
                 );
                 ensure!(
                     self.g3_offload.is_none(),
@@ -3886,15 +3882,6 @@ mod tests {
                     config.async_scheduling = Some(true);
                 },
                 "requires async_scheduling=false",
-            ),
-            (
-                |config| {
-                    set_canonical_mtp(config, 2);
-                    let host = config.native_host_offload.as_mut().unwrap();
-                    host.scope = G2Scope::ClusterShared;
-                    host.kv_layout_id = Some("test-layout".into());
-                },
-                "requires dp_rank_local scope",
             ),
             (
                 |config| {

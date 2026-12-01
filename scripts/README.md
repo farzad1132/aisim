@@ -62,7 +62,10 @@ skip this resolver work while retaining hash-verified dependency installation
 and the rest of Fast CI. Regeneration rejects changed or missing locks and
 retains existing transitive pins unless the declarations require a change;
 use `--upgrade` for an intentional refresh.
-The `ci`, `pages`, and `readme` groups use pytest 9 to match AISim's dev extra.
+If a group pins a package that `python/aisim/uv.lock` also locks, the group
+must pin the locked version. A Fast CI contract test checks this. The Full CI
+contracts job installs the `ci`, `fpm-accuracy`, and `e2e-accuracy` groups with
+the lock as constraints. A different pin fails that installation.
 Do not use `uv sync` in a wheel-evaluation environment: it can remove the wheel under test.
 Historical release builds install tooling dependencies from the current harness
 and retain a fallback to the source revision's old wheel-builder location.

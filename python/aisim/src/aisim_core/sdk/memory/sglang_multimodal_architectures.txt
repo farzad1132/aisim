@@ -1,0 +1,758 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+# SPDX-FileCopyrightText: Copyright 2023-2024 SGLang Team
+# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+# SPDX-FileCopyrightText: Copyright the HuggingFace Team
+# SPDX-FileCopyrightText: Copyright 2024 The HuggingFace Inc. team and Google DeepMind.
+# SPDX-FileCopyrightText: Copyright 2018 The Google AI Language Team Authors, Facebook AI Research authors and The HuggingFace Inc. team.
+# SPDX-FileCopyrightText: Copyright (c) 2018, NVIDIA CORPORATION. All rights reserved.
+# SPDX-License-Identifier: Apache-2.0
+# Derived from the tagged multimodal declarations and stock EntryClass names.
+# https://github.com/sgl-project/sglang/blob/297e54fd105e974cdf401e5b4d20253a22c16f90/python/sglang/srt/configs/model_config.py
+# https://github.com/sgl-project/sglang/tree/297e54fd105e974cdf401e5b4d20253a22c16f90/python/sglang/srt/models
+# https://github.com/huggingface/transformers/blob/c4c4605f961877852b89b97478536bb3a26b6fd1/src/transformers/models/auto/modeling_auto.py
+# SGLang 0.5.x stock model entrypoints and declared multimodal classes by first and last patch.
+# transformers rows identify supported composite Transformers entrypoints.
+# compatible and incompatible rows group Transformers modeling exports by suffix (- for none).
+# factory rows are AutoModel factories that may accompany a real model architecture under SGLang's guarded check.
+# SGLang requires is_backend_compatible() in 0.5.6.post2 through 0.5.8 and calls it only when present from 0.5.9.
+# https://github.com/huggingface/transformers/blob/c4c4605f961877852b89b97478536bb3a26b6fd1/src/transformers/__init__.py
+# config rows identify the pinned AutoConfig model types with text_config or llm_config.
+config 6 10 granitevision
+config 6 23 aimv2 align altclip aria aya_vision blip blip-2 bridgetower chinese_clip clap clip clipseg clvp
+config 6 23 cohere2_vision colpali deepseek_vl deepseek_vl_hybrid emu3 flava florence2 fuyu gemma3 gemma3n glm4v
+config 6 23 glm4v_moe got_ocr2 granite_speech grounding-dino groupvit idefics2 idefics3 instructblip instructblipvideo
+config 6 23 internvl janus kosmos-2 kosmos-2.5 lfm2_vl llama4 llava llava_next llava_next_video llava_onevision
+config 6 23 metaclip_2 mistral3 mllama mm-grounding-dino omdet-turbo ovis2 owlv2 owlvit paligemma perception_lm
+config 6 23 pix2struct qwen2_5_vl qwen2_audio qwen2_vl qwen3_vl qwen3_vl_moe shieldgemma2 siglip siglip2 smolvlm
+config 6 23 video_llava vipllava vision-text-dual-encoder voxtral xclip
+config 10 23 audioflamingo3 ernie4_5_vl_moe fast_vlm glm46v glm_image glm_ocr glmasr lighton_ocr modernvbert
+config 10 23 paddleocr_vl pe_audio pe_audio_video pe_video qwen3_5 qwen3_5_moe sam3 t5gemma2_encoder vibevoice_asr
+config 10 23 video_llama_3 voxtral_realtime
+config 11 23 gemma4 musicflamingo pp_chart2table qianfan_ocr qwen2_5_omni_thinker qwen3_omni_moe_thinker
+config 11 23 sam3_lite_text
+config 13 23 exaone4_5 gemma4_assistant granite4_vision granite_speech_plus minicpmv4_6 pp_formulanet
+config 15 23 cosmos3_omni deepseek_ocr2 diffusion_gemma gemma4_unified gemma4_unified_assistant glmga minimax_m3_vl
+config 22 23 cohere_compass cosmos3_edge embedding_gemma2 fun_asr_nano glm5_next hunyuan_vl hyperclovax_vision_v2
+config 22 23 inkling_mm_model kimi_k25 minicpmv4_7 muse_glimmer nemotron_h_omni qwen3_asr qwen4_exp step3p7 tipsv2
+config 22 23 vibevoice videoprism
+multimodal 6 23 CLIPModel DeepseekOCRForCausalLM DeepseekVL2ForCausalLM DotsOCRForCausalLM DotsVLMForCausalLM
+multimodal 6 23 Gemma3ForConditionalGeneration Gemma3nForConditionalGeneration Glm4vForConditionalGeneration
+multimodal 6 23 Glm4vMoeForConditionalGeneration Grok1AForCausalLM Grok1VForCausalLM
+multimodal 6 23 InternS1ForConditionalGeneration InternVLChatModel JetVLMForConditionalGeneration
+multimodal 6 23 KimiVLForConditionalGeneration Llama4ForConditionalGeneration LlavaForConditionalGeneration
+multimodal 6 23 LlavaLlamaForCausalLM LlavaMistralForCausalLM LlavaQwenForCausalLM LlavaVidForCausalLM MiniCPMO
+multimodal 6 23 MiniCPMV Mistral3ForConditionalGeneration MllamaForConditionalGeneration MultiModalityCausalLM
+multimodal 6 23 NVILAForConditionalGeneration NVILALiteForConditionalGeneration NemotronH_Nano_VL_V2
+multimodal 6 23 POINTSV15ChatModel PaddleOCRVLForConditionalGeneration Phi4MMForCausalLM
+multimodal 6 23 PixtralForConditionalGeneration Qwen2AudioForConditionalGeneration
+multimodal 6 23 Qwen2VLForConditionalGeneration Qwen2_5_VLForConditionalGeneration
+multimodal 6 23 Qwen3OmniMoeForConditionalGeneration Qwen3VLForConditionalGeneration
+multimodal 6 23 Qwen3VLMoeForConditionalGeneration Sarashina2VisionForCausalLM Step3VLForConditionalGeneration
+multimodal 7 23 GlmAsrForConditionalGeneration MiDashengLMModel
+multimodal 9 23 Ernie4_5_VLMoeForConditionalGeneration GlmOcrForConditionalGeneration
+multimodal 9 23 InternS1ProForConditionalGeneration KimiK25ForConditionalGeneration
+multimodal 9 23 LightOnOCRForConditionalGeneration Qwen3_5ForConditionalGeneration
+multimodal 9 23 Qwen3_5MoeForConditionalGeneration StepVLForConditionalGeneration
+multimodal 10 23 Lfm2VlForConditionalGeneration WhisperForConditionalGeneration
+multimodal 11 23 Gemma4ForConditionalGeneration MiMoV2ForCausalLM MossVLForConditionalGeneration
+multimodal 11 23 NemotronH_Nano_Omni_Reasoning_V3 Qwen3ASRForConditionalGeneration
+multimodal 11 23 VoxtralForConditionalGeneration
+multimodal 12 23 InternS2PreviewForConditionalGeneration
+multimodal 13 23 Cohere2VisionForConditionalGeneration Gemma4UnifiedForConditionalGeneration
+multimodal 13 23 Step3p7ForConditionalGeneration
+multimodal 14 23 MiMoV2ASRForCausalLM MiniMaxM3SparseForConditionalGeneration
+multimodal 15 23 LocateAnythingForConditionalGeneration UnlimitedOCRForCausalLM
+multimodal 16 23 GlmImageForConditionalGeneration
+multimodal 18 23 InternS2MobiusForConditionalGeneration MuseGlimmerForConditionalGeneration
+multimodal 19 23 Dots3NoteForCausalLM
+multimodal 20 23 Cosmos3EdgeForConditionalGeneration Glm5NextForConditionalGeneration
+multimodal 20 23 NemotronH_Omni_Reasoning_V3 Qwen4ExpForConditionalGeneration
+multimodal 21 23 BailingMM2NativeForConditionalGeneration BailingMMNativeForConditionalGeneration
+multimodal 21 23 BailingMoeV3VLForConditionalGeneration DiffusionGemmaForBlockDiffusion
+multimodal 22 23 EmbeddingGemma2Model
+multimodal 23 23 MuseSparkForConditionalGeneration
+native 6 23 ApertusForCausalLM ArceeForCausalLM BaichuanForCausalLM BailingMoEForCausalLM BailingMoeForCausalLM
+native 6 23 BailingMoeForCausalLMNextN BailingMoeV2ForCausalLM BertForSequenceClassification BertModel CLIPModel
+native 6 23 ChatGLMModel Cohere2ForCausalLM CohereForCausalLM Contriever DbrxForCausalLM DeciLMForCausalLM
+native 6 23 DeepseekForCausalLM DeepseekOCRForCausalLM DeepseekV2ForCausalLM DeepseekV32ForCausalLM
+native 6 23 DeepseekV3ForCausalLM DeepseekV3ForCausalLMNextN DeepseekVL2ForCausalLM DotsOCRForCausalLM
+native 6 23 DotsVLMForCausalLM Ernie4_5_ForCausalLM Ernie4_5_MoeForCausalLM Ernie4_5_MoeForCausalLMMTP
+native 6 23 ExaoneForCausalLM FalconH1ForCausalLM GPT2LMHeadModel GPTBigCodeForCausalLM Gemma2ForCausalLM
+native 6 23 Gemma2ForSequenceClassification Gemma3ForCausalLM Gemma3ForConditionalGeneration Gemma3nForCausalLM
+native 6 23 Gemma3nForConditionalGeneration GemmaForCausalLM Glm4ForCausalLM Glm4MoeForCausalLM
+native 6 23 Glm4MoeForCausalLMNextN Glm4vForConditionalGeneration Glm4vMoeForConditionalGeneration
+native 6 23 GptOssForCausalLM GraniteForCausalLM GraniteMoeForCausalLM Grok1ForCausalLM Grok1ModelForCausalLM
+native 6 23 HunYuanDenseV1ForCausalLM HunYuanMoEV1ForCausalLM InternLM2ForCausalLM InternLM2ForRewardModel
+native 6 23 InternLM3ForCausalLM InternS1ForConditionalGeneration InternVLChatModel JetNemotronForCausalLM
+native 6 23 JetVLMForConditionalGeneration KimiLinearForCausalLM KimiVLForConditionalGeneration LLaDA2MoeModelLM
+native 6 23 Llama4ForCausalLM Llama4ForConditionalGeneration LlamaEmbeddingModel LlamaForCausalLM
+native 6 23 LlamaForCausalLMEagle LlamaForCausalLMEagle3 LlamaForClassification LlamaForSequenceClassification
+native 6 23 LlamaForSequenceClassificationWithNormal_Weights LlavaForConditionalGeneration LlavaLlamaForCausalLM
+native 6 23 LlavaMistralForCausalLM LlavaQwenForCausalLM LlavaVidForCausalLM LongcatFlashForCausalLM
+native 6 23 LongcatFlashForCausalLMNextN MiMoForCausalLM MiMoMTP MindSporeForCausalLM MiniCPM3ForCausalLM
+native 6 23 MiniCPMForCausalLM MiniCPMO MiniCPMV MiniMaxM2ForCausalLM Ministral3ForCausalLM
+native 6 23 Mistral3ForConditionalGeneration MistralForCausalLM MistralLarge3ForCausalLM
+native 6 23 MistralLarge3ForCausalLMEagle MistralModel MixtralForCausalLM MllamaForConditionalGeneration
+native 6 23 MultiModalityCausalLM NVILAForConditionalGeneration NVILALiteForConditionalGeneration
+native 6 23 NemotronHForCausalLM NemotronH_Nano_VL_V2 OPTForCausalLM Olmo2ForCausalLM OlmoForCausalLM
+native 6 23 OlmoeForCausalLM OrionForCausalLM POINTSV15ChatModel PaddleOCRVLForConditionalGeneration
+native 6 23 PersimmonForCausalLM Phi3ForCausalLM Phi3SmallForCausalLM Phi4MMForCausalLM PhiForCausalLM
+native 6 23 PhiMoEForCausalLM PixtralForConditionalGeneration PixtralVisionModel QWenLMHeadModel
+native 6 23 QuantMixtralForCausalLM Qwen2AudioForConditionalGeneration Qwen2ForCausalLM Qwen2ForCausalLMEagle
+native 6 23 Qwen2ForRewardModel Qwen2ForSequenceClassification Qwen2MoeForCausalLM
+native 6 23 Qwen2VLForConditionalGeneration Qwen2_5_VLForConditionalGeneration Qwen3ForCausalLM
+native 6 23 Qwen3ForSequenceClassification Qwen3MoeForCausalLM Qwen3NextForCausalLM Qwen3NextForCausalLMMTP
+native 6 23 Qwen3OmniMoeForConditionalGeneration Qwen3VLForConditionalGeneration
+native 6 23 Qwen3VLMoeForConditionalGeneration Sarashina2VisionForCausalLM SolarForCausalLM StableLmForCausalLM
+native 6 23 Starcoder2ForCausalLM Step3VLForConditionalGeneration TeleFLMForCausalLM TorchNativeLlamaForCausalLM
+native 6 23 TorchNativePhi3ForCausalLM TransformersForCausalLM XLMRobertaForSequenceClassification
+native 6 23 XLMRobertaModel XverseForCausalLM XverseMoeForCausalLM YiVLForCausalLM
+native 7 23 GlmAsrForConditionalGeneration MiDashengLMModel MiMoV2FlashForCausalLM MiMoV2MTP
+native 8 23 AfmoeForCausalLM Glm4MoeLiteForCausalLM IQuestCoderForCausalLM IQuestLoopCoderForCausalLM
+native 8 23 NemotronHForCausalLMMTP
+native 9 23 BailingMoeV2_5ForCausalLM Ernie4_5_VLMoeForConditionalGeneration Exaone4ForCausalLM
+native 9 23 ExaoneMoEForCausalLM ExaoneMoEForCausalLMMTP GPTJForCausalLM GlmMoeDsaForCausalLM
+native 9 23 GlmOcrForConditionalGeneration GlmOcrForConditionalGenerationNextN GraniteMoeHybridForCausalLM
+native 9 23 InternS1ProForConditionalGeneration KimiK25ForConditionalGeneration Lfm2ForCausalLM
+native 9 23 Lfm2MoeForCausalLM LightOnOCRForConditionalGeneration Qwen3ForRewardModel Qwen3_5ForCausalLMMTP
+native 9 23 Qwen3_5ForConditionalGeneration Qwen3_5MoeForConditionalGeneration SDARForCausalLM
+native 9 23 SDARMoeForCausalLM Step3p5ForCausalLM Step3p5MTP StepVLForConditionalGeneration
+native 10 23 Lfm2VlForConditionalGeneration SarvamMLAForCausalLM SarvamMoEForCausalLM TransformersEmbeddingModel
+native 10 23 TransformersForSequenceClassification TransformersMoEEmbeddingModel TransformersMoEForCausalLM
+native 10 23 TransformersMoEForSequenceClassification TransformersMultiModalEmbeddingModel
+native 10 23 TransformersMultiModalForCausalLM TransformersMultiModalForSequenceClassification
+native 10 23 TransformersMultiModalMoEEmbeddingModel TransformersMultiModalMoEForCausalLM
+native 10 23 TransformersMultiModalMoEForSequenceClassification WhisperForConditionalGeneration
+native 11 23 DFlashDraftModel Gemma4ForCausalLM Gemma4ForConditionalGeneration HYV3ForCausalLM
+native 11 23 HYV3ForCausalLMNextN MiMoV2ForCausalLM MistralForCausalLMEagle MossVLForConditionalGeneration
+native 11 23 NemotronH_Nano_Omni_Reasoning_V3 Qwen3ASRForConditionalGeneration VoxtralForConditionalGeneration
+native 12 23 DeepseekV4ForCausalLM DeepseekV4ForCausalLMNextN Eagle3DeepseekV2ForCausalLM
+native 12 23 Gemma4AssistantForCausalLM InternS2PreviewForConditionalGeneration LagunaForCausalLM
+native 12 23 MiniCPMV4_6ForConditionalGeneration
+native 13 23 Cohere2MoeForCausalLM Cohere2VisionForConditionalGeneration Gemma4UnifiedAssistantForCausalLM
+native 13 23 Gemma4UnifiedForConditionalGeneration Glm4MoeLiteForCausalLMNextN NemotronHPuzzleForCausalLM
+native 13 23 Qwen3MoeForCausalLMMTP Step3p7ForConditionalGeneration
+native 14 23 MiMoV2ASRForCausalLM ZayaForCausalLM
+native 15 23 DFlashLagunaForCausalLM HrmTextForCausalLM LocateAnythingForConditionalGeneration
+native 15 23 UnlimitedOCRForCausalLM
+native 16 23 DeepseekV4ForCausalLMDSpark GlmImageForConditionalGeneration GlmMoeDsaForCausalLMNextN
+native 16 23 InklingForConditionalGeneration InklingForConditionalGenerationMTP MellumForCausalLM
+native 16 23 MiniMaxM3SparseForCausalLM MiniMaxM3SparseForConditionalGeneration Qwen3DSparkModel
+native 17 23 DSparkDraftModel EmbeddingGemmaModel KimiK3ForConditionalGeneration Lfm2BidirectionalModel
+native 17 23 Qwen3Model Qwen3_5ForCausalLM Qwen3_5MoeForCausalLM
+native 18 23 InternS2MobiusForConditionalGeneration MuseGlimmerAssistantModel MuseGlimmerForCausalLM
+native 18 23 MuseGlimmerForConditionalGeneration
+native 19 23 BailingMoeV3ForCausalLM DFlash2DraftModel Dots3NoteForCausalLM Dots3NoteForCausalLMNextN
+native 19 23 GraniteMoeSWAForCausalLM GraniteMoeSharedForCausalLM GraniteSWAForCausalLM KimiK3LinearForCausalLM
+native 19 23 Lfm2DSparkDraftModel LingDSparkModel MiniCPMSALAForCausalLM Spark2_5ForCausalLM
+native 20 23 Cosmos3EdgeForConditionalGeneration Cosmos3ForConditionalGeneration FalconMambaForCausalLM
+native 20 23 Glm5NextForConditionalGeneration Glm5NextForConditionalGenerationNextN HYV4ForCausalLM
+native 20 23 HYV4ForCausalLMNextN K2HorizonForCausalLM Mamba2ForCausalLM MambaForCausalLM NanbeigeForCausalLM
+native 20 23 NanbeigeForSequenceClassification NemotronH_Omni_Reasoning_V3 Qwen4ExpForCausalLMMTP
+native 20 23 Qwen4ExpForConditionalGeneration XllmForCausalLM
+native 21 23 BailingMM2NativeForConditionalGeneration BailingMMNativeForConditionalGeneration
+native 21 23 BailingMoeV3VLForConditionalGeneration DiffusionGemmaForBlockDiffusion GigaChat35ForCausalLM
+native 21 23 GigaChat35ForCausalLMNextN IQuestQ1ForCausalLM IQuestQ1MTP LiLiCorrDraftModel
+native 22 23 EmbeddingGemma2Model ExaoneMoeForCausalLM
+native 23 23 BeamForCausalLM DFlash2BeamDraftModel DSparkMiniMaxDraftModel MiniCPMV4_7ForConditionalGeneration
+native 23 23 MiniMaxDFlash2DraftModel MuseSparkForConditionalGeneration
+transformers 6 9 Lfm2VlForConditionalGeneration
+transformers 6 10 VoxtralForConditionalGeneration
+transformers 6 12 Cohere2VisionForConditionalGeneration
+transformers 6 23 AriaForConditionalGeneration AriaModel AyaVisionForConditionalGeneration AyaVisionModel
+transformers 6 23 Blip2ForConditionalGeneration Blip2ForImageTextRetrieval Blip2Model CLIPForImageClassification
+transformers 6 23 Cohere2VisionModel Emu3ForCausalLM Emu3ForConditionalGeneration Emu3Model Emu3TextModel
+transformers 6 23 FuyuForCausalLM FuyuModel Gemma3ForSequenceClassification Gemma3Model Gemma3nModel Glm4vModel
+transformers 6 23 Glm4vMoeModel GotOcr2ForConditionalGeneration GotOcr2Model Idefics2ForConditionalGeneration
+transformers 6 23 Idefics2Model Idefics2PreTrainedModel Idefics3ForConditionalGeneration Idefics3Model
+transformers 6 23 InstructBlipForConditionalGeneration
+transformers 6 23 InstructBlipModel InstructBlipVideoForConditionalGeneration InstructBlipVideoModel
+transformers 6 23 InternVLForConditionalGeneration InternVLModel Kosmos2ForConditionalGeneration Kosmos2Model
+transformers 6 23 Kosmos2_5ForConditionalGeneration Kosmos2_5Model Lfm2VlModel Llama4TextModel Llama4VisionModel
+transformers 6 23 LlavaModel LlavaNextForConditionalGeneration LlavaNextModel LlavaNextVideoForConditionalGeneration
+transformers 6 23 LlavaNextVideoModel LlavaOnevisionForConditionalGeneration LlavaOnevisionModel
+transformers 6 23 MetaClip2ForImageClassification MetaClip2Model Mistral3Model MllamaForCausalLM MllamaModel
+transformers 6 23 MllamaTextModel MllamaVisionModel Ovis2ForConditionalGeneration Ovis2Model
+transformers 6 23 PaliGemmaForConditionalGeneration PaliGemmaModel PerceptionLMForConditionalGeneration
+transformers 6 23 PerceptionLMModel Qwen2VLModel Qwen2_5_VLModel Qwen3VLModel Qwen3VLMoeModel
+transformers 6 23 Siglip2ForImageClassification Siglip2Model SiglipForImageClassification SiglipModel
+transformers 6 23 SmolVLMForConditionalGeneration SmolVLMModel VideoLlavaForConditionalGeneration VideoLlavaModel
+transformers 6 23 VipLlavaForConditionalGeneration VipLlavaModel
+transformers 10 23 Ernie4_5_VLMoeModel FastVlmForConditionalGeneration FastVlmModel Glm46VForConditionalGeneration
+transformers 10 23 Glm46VModel GlmImageModel GlmOcrModel LightOnOcrForConditionalGeneration LightOnOcrModel
+transformers 10 23 ModernVBertForMaskedLM ModernVBertForSequenceClassification ModernVBertForTokenClassification
+transformers 10 23 ModernVBertModel PeAudioModel PeAudioVideoModel PeVideoModel Sam3Model T5Gemma2Encoder
+transformers 10 23 VideoLlama3ForConditionalGeneration VideoLlama3Model VoxtralRealtimeForConditionalGeneration
+transformers 11 23 AltCLIPModel AudioFlamingo3ForConditionalGeneration CLIPSegModel ChineseCLIPModel Gemma4Model
+transformers 11 23 GraniteSpeechForConditionalGeneration MusicFlamingoForConditionalGeneration OwlViTForObjectDetection
+transformers 11 23 OwlViTModel Owlv2ForObjectDetection Owlv2Model QianfanOCRForConditionalGeneration QianfanOCRModel
+transformers 11 23 Qwen2_5OmniThinkerForConditionalGeneration Qwen3OmniMoeThinkerForConditionalGeneration
+transformers 11 23 Sam3LiteTextModel VibeVoiceAsrForConditionalGeneration XCLIPModel
+transformers 13 23 Exaone4_5_ForConditionalGeneration Exaone4_5_Model Granite4VisionForConditionalGeneration
+transformers 13 23 Granite4VisionModel GraniteSpeechPlusForConditionalGeneration
+transformers 15 15 MiniMaxM3SparseForConditionalGeneration
+transformers 15 20 DiffusionGemmaForBlockDiffusion
+transformers 15 23 AudioFlamingo3Model Cosmos3OmniForConditionalGeneration Cosmos3OmniModel
+transformers 15 23 DeepseekOcr2ForConditionalGeneration DeepseekOcr2Model DiffusionGemmaModel Gemma4UnifiedModel
+transformers 15 23 GlmAsrModel GraniteSpeechModel GraniteSpeechPlusModel MiniMaxM3VLModel MusicFlamingoModel
+transformers 15 23 ShieldGemma2ForImageClassification VibeVoiceAsrModel VoxtralModel VoxtralRealtimeModel
+transformers 22 23 CohereCompassForConditionalGeneration CohereCompassModel Cosmos3EdgeModel
+transformers 22 23 FunAsrNanoForConditionalGeneration FunAsrNanoModel Glm5NextModel HunYuanVLForConditionalGeneration
+transformers 22 23 HunYuanVLModel HyperCLOVAXVisionV2ForConditionalGeneration HyperCLOVAXVisionV2Model
+transformers 22 23 Kimi_K25ForConditionalGeneration Kimi_K25Model MuseGlimmerModel PaddleOCRVLModel
+transformers 22 23 Qwen3ASRForTokenClassification Qwen3ASRModel Step3p7Model Tipsv2Model Tipsv2VisionBackbone
+transformers 22 23 VibeVoiceForConditionalGeneration VideoPrismClipModel
+compatible 6 8 ForCausalLM Exaone4 Lfm2
+compatible 6 10 ForConditionalGeneration Qwen2_5OmniThinker Qwen3OmniMoeThinker
+compatible 6 16 Model Qwen3
+compatible 6 23 - Blip2TextModelWithProjection Blip2VisionModelWithProjection CLIPTextModelWithProjection
+compatible 6 23 - CLIPVisionModelWithProjection ChameleonVQVAE Emu3VQVAE Idefics3VisionTransformer
+compatible 6 23 - MetaClip2TextModelWithProjection MetaClip2VisionModelWithProjection Qwen3OmniMoeCode2Wav
+compatible 6 23 - Qwen3OmniMoeCode2WavDecoderBlock SmolVLMVisionTransformer
+compatible 6 23 Backbone Dinov2 Dinov2WithRegisters
+compatible 6 23 Encoder Parakeet Voxtral
+compatible 6 23 ForAudioClassification AST
+compatible 6 23 ForCTC Parakeet
+compatible 6 23 ForCausalLM AriaText BitNet CsmDepthDecoder Doge Dots1 Ernie4_5 FlexOlmo GPTNeoX Glm Helium MiniMax
+compatible 6 23 ForCausalLM Ministral ModernBertDecoder Olmo3 Phi4Multimodal SeedOss SmolLM3 VaultGemma
+compatible 6 23 ForConditionalGeneration Chameleon Csm Qwen2_5Omni Qwen2_5OmniPreTrainedModel Qwen2_5OmniTalker
+compatible 6 23 ForConditionalGeneration Qwen3OmniMoePreTrainedModel Qwen3OmniMoeTalker
+compatible 6 23 ForConditionalGeneration Qwen3OmniMoeTalkerCodePredictorModel T5Gemma
+compatible 6 23 ForDepthEstimation DPT
+compatible 6 23 ForImageClassification DeiT Dinov2 Dinov2WithRegisters IJepa ViT ViTMSN
+compatible 6 23 ForImageClassificationWithTeacher DeiT
+compatible 6 23 ForMaskedImageModeling DeiT ViT
+compatible 6 23 ForMaskedLM Esm
+compatible 6 23 ForObjectDetection Yolos
+compatible 6 23 ForPreTraining ViTMAE VideoMAE
+compatible 6 23 ForQuestionAnswering Arcee Exaone4 GPT2 GPTNeoX Llama MiniMax Ministral Mistral Mixtral OPT Qwen2 Qwen3
+compatible 6 23 ForQuestionAnswering Qwen3Moe SeedOss SmolLM3
+compatible 6 23 ForSemanticSegmentation DPT
+compatible 6 23 ForSequenceClassification Arcee DeepseekV2 DeepseekV3 Doge Esm Exaone4 GPT2 GPTNeoX Gemma Gemma3Text Glm
+compatible 6 23 ForSequenceClassification Glm4 GptOss Helium HunYuanDenseV1 HunYuanMoEV1 MiniMax Ministral Mistral
+compatible 6 23 ForSequenceClassification Mixtral ModernBertDecoder OPT Persimmon Phi Phi3 Qwen3Moe SeedOss SmolLM3
+compatible 6 23 ForSequenceClassification Starcoder2 T5Gemma
+compatible 6 23 ForTokenClassification Apertus Arcee DeepseekV3 Esm Exaone4 GPT2 GPTNeoX Gemma Gemma2 Glm Glm4 GptOss
+compatible 6 23 ForTokenClassification Helium Llama MiniMax Ministral Mistral Mixtral Persimmon Phi Phi3 Qwen2 Qwen3
+compatible 6 23 ForTokenClassification Qwen3Moe SeedOss SmolLM3 Starcoder2 T5Gemma
+compatible 6 23 ForVideoClassification VideoMAE Vivit
+compatible 6 23 ForVisionText2Text Idefics
+compatible 6 23 Model AST Apertus Arcee AriaText BitNet Blip2Vision CLIPText CLIPVision Chameleon Cohere Cohere2
+compatible 6 23 Model CsmBackbone CsmDepthDecoder DINOv3ViT DPT DeepseekV2 DeepseekV3 DeiT Dinov2 Dinov2WithRegisters
+compatible 6 23 Model Doge Dots1 EdgeTam EdgeTamVideo EdgeTamVision Ernie4_5 Ernie4_5_Moe Esm Exaone4 FlexOlmo GPT2
+compatible 6 23 Model GPT2DoubleHeads GPTNeoX Gemma Gemma2 Gemma3Text Gemma3nText Glm Glm4 Glm4Moe Glm4vMoeText
+compatible 6 23 Model Glm4vText GptOss Granite Helium HunYuanDenseV1 HunYuanMoEV1 IJepa Idefics InstructBlipVideoVision
+compatible 6 23 Model InstructBlipVision InternVLVision Lfm2 Llama LongcatFlash MetaClip2Text MetaClip2Vision MiniMax
+compatible 6 23 Model Ministral Mixtral ModernBertDecoder OPT Olmo Olmo2 Olmo3 Persimmon Phi Phi3 Phi4Multimodal
+compatible 6 23 Model Phi4MultimodalVision Qwen2 Qwen2VLText Qwen2_5OmniTalker Qwen2_5OmniThinkerText
+compatible 6 23 Model Qwen2_5OmniToken2Wav Qwen2_5OmniToken2WavBigVGAN Qwen2_5OmniToken2WavDiT Qwen2_5_VLText Qwen3Moe
+compatible 6 23 Model Qwen3OmniMoeCode2WavTransformer Qwen3OmniMoeTalker Qwen3OmniMoeTalkerCodePredictor
+compatible 6 23 Model Qwen3OmniMoeThinkerText Qwen3VLMoeText Qwen3VLMoeVision Qwen3VLText Qwen3VLVision Sam2
+compatible 6 23 Model Sam2HieraDet Sam2Video Sam2Vision SeedOss Siglip2Text Siglip2Vision SiglipText SiglipVision
+compatible 6 23 Model SmolLM3 Starcoder2 T5Gemma T5GemmaEncoder VaultGemma ViT ViTMAE ViTMSN VideoMAE Vivit Yolos
+compatible 6 23 PreTrainedModel AST Apertus Arcee Aria AriaText AyaVision BitNet Blip2 CLIP Chameleon Cohere Cohere2
+compatible 6 23 PreTrainedModel Cohere2Vision Csm DINOv3ViT DPT DeepseekV2 DeepseekV3 DeiT Dinov2 Dinov2WithRegisters
+compatible 6 23 PreTrainedModel Doge Dots1 EdgeTam EdgeTamVideo Emu3 Ernie4_5 Ernie4_5_Moe Esm EsmFold Exaone4 FlexOlmo
+compatible 6 23 PreTrainedModel Fuyu GPT2 GPTNeoX Gemma Gemma2 Gemma3 Gemma3n Glm Glm4 Glm4Moe Glm4v Glm4vMoe GotOcr2
+compatible 6 23 PreTrainedModel GptOss Granite Helium HunYuanDenseV1 HunYuanMoEV1 IJepa Idefics Idefics3 InstructBlip
+compatible 6 23 PreTrainedModel InstructBlipVideo InternVL InternVLVision Kosmos2 Kosmos2_5 Lfm2 Lfm2Vl Llama Llama4
+compatible 6 23 PreTrainedModel Llava LlavaNext LlavaNextVideo LlavaOnevision LongcatFlash MetaClip2 MiniMax Ministral
+compatible 6 23 PreTrainedModel Mistral Mistral3 Mixtral Mllama ModernBertDecoder OPT Olmo Olmo2 Olmo3 Ovis2 PaliGemma
+compatible 6 23 PreTrainedModel Parakeet PerceptionLM Persimmon Phi Phi3 Phi4Multimodal Phi4MultimodalVision Pixtral
+compatible 6 23 PreTrainedModel Qwen2 Qwen2VL Qwen2_5Omni Qwen2_5_VL Qwen3 Qwen3Moe Qwen3OmniMoe Qwen3OmniMoeThinkerText
+compatible 6 23 PreTrainedModel Qwen3VL Qwen3VLMoe Sam2 Sam2Video SeedOss Siglip Siglip2 SmolLM3 SmolVLM Starcoder2
+compatible 6 23 PreTrainedModel T5Gemma VaultGemma ViT ViTMAE ViTMSN VideoLlava VideoMAE VipLlava Vivit Voxtral Yolos
+factory 9 9 ForVision2Seq AutoModel
+factory 9 9 Head AutoModelWithLM
+factory 9 23 Backbone Auto
+factory 9 23 ForAudioClassification AutoModel
+factory 9 23 ForAudioFrameClassification AutoModel
+factory 9 23 ForAudioTokenization AutoModel
+factory 9 23 ForAudioXVector AutoModel
+factory 9 23 ForCTC AutoModel
+factory 9 23 ForCausalLM AutoModel
+factory 9 23 ForDepthEstimation AutoModel
+factory 9 23 ForDocumentQuestionAnswering AutoModel
+factory 9 23 ForImageClassification AutoModel
+factory 9 23 ForImageSegmentation AutoModel
+factory 9 23 ForImageTextToText AutoModel
+factory 9 23 ForImageToImage AutoModel
+factory 9 23 ForInstanceSegmentation AutoModel
+factory 9 23 ForKeypointDetection AutoModel
+factory 9 23 ForKeypointMatching AutoModel
+factory 9 23 ForMaskGeneration AutoModel
+factory 9 23 ForMaskedImageModeling AutoModel
+factory 9 23 ForMaskedLM AutoModel
+factory 9 23 ForMultipleChoice AutoModel
+factory 9 23 ForNextSentencePrediction AutoModel
+factory 9 23 ForObjectDetection AutoModel
+factory 9 23 ForPreTraining AutoModel
+factory 9 23 ForQuestionAnswering AutoModel
+factory 9 23 ForSemanticSegmentation AutoModel
+factory 9 23 ForSeq2SeqLM AutoModel
+factory 9 23 ForSequenceClassification AutoModel
+factory 9 23 ForSpeechSeq2Seq AutoModel
+factory 9 23 ForTableQuestionAnswering AutoModel
+factory 9 23 ForTextEncoding AutoModel
+factory 9 23 ForTextToSpectrogram AutoModel
+factory 9 23 ForTextToWaveform AutoModel
+factory 9 23 ForTimeSeriesPrediction AutoModel
+factory 9 23 ForTokenClassification AutoModel
+factory 9 23 ForUniversalSegmentation AutoModel
+factory 9 23 ForVideoClassification AutoModel
+factory 9 23 ForVisualQuestionAnswering AutoModel
+factory 9 23 ForZeroShotImageClassification AutoModel
+factory 9 23 ForZeroShotObjectDetection AutoModel
+factory 9 23 Model Auto
+compatible 10 15 ForConditionalGeneration GlmImage
+compatible 10 18 ForCausalLM GraniteMoeShared
+compatible 10 21 ForCausalLM ExaoneMoe
+compatible 10 21 Model PaddleOCRVL
+compatible 10 23 - GlmImageVQVAE PaddleOCRVisionTransformer
+compatible 10 23 Backbone DINOv3ViT LwDetrViT Pixio
+compatible 10 23 Decoder BertGeneration
+compatible 10 23 Encoder BertGeneration Gemma3nAudio Lasr PeAudio PeAudioVideo PeVideo VoxtralRealtime
+compatible 10 23 ForCTC Lasr
+compatible 10 23 ForCausalLM Camembert Cwm Data2VecText Electra Ernie Jais2 JetMoe NanoChat Phimoe RoCBert Roberta
+compatible 10 23 ForCausalLM RobertaPreLayerNorm SolarOpen XLMRoberta XLMRobertaXL Xmod Youtu
+compatible 10 23 ForConditionalGeneration Ernie4_5_VL_Moe HiggsAudioV2 T5Gemma2
+compatible 10 23 ForMaskedLM Albert Bert Camembert Data2VecText DistilBert Electra Ernie EuroBert MobileBert ModernBert
+compatible 10 23 ForMaskedLM RoCBert Roberta RobertaPreLayerNorm XLMRoberta XLMRobertaXL Xmod
+factory 10 23 ForMultimodalLM AutoModel
+compatible 10 23 ForMultipleChoice Albert Bert Camembert Data2VecText DistilBert Electra Ernie MobileBert ModernBert
+compatible 10 23 ForMultipleChoice RoCBert Roberta RobertaPreLayerNorm XLMRoberta XLMRobertaXL Xmod
+compatible 10 23 ForNextSentencePrediction Bert Ernie MobileBert
+compatible 10 23 ForObjectDetection ConditionalDetr DFine DeformableDetr Detr LwDetr PPDocLayoutV2 PPDocLayoutV3 RTDetr
+compatible 10 23 ForObjectDetection RTDetrV2
+compatible 10 23 ForPreTraining Albert Bert Electra Ernie MobileBert RoCBert
+compatible 10 23 ForQuestionAnswering Albert Bert Camembert Data2VecText DistilBert Electra Ernie Ministral3 MobileBert
+compatible 10 23 ForQuestionAnswering ModernBert Qwen2Moe RoCBert Roberta RobertaPreLayerNorm XLMRoberta XLMRobertaXL
+compatible 10 23 ForQuestionAnswering Xmod
+compatible 10 23 ForSegmentation ConditionalDetr Detr
+compatible 10 23 ForSequenceClassification Albert Camembert Data2VecText DistilBert Electra Ernie EuroBert JetMoe
+compatible 10 23 ForSequenceClassification Ministral3 MobileBert ModernBert Phimoe Qwen2Moe RoCBert Roberta
+compatible 10 23 ForSequenceClassification RobertaPreLayerNorm T5Gemma2 XLMRobertaXL Xmod
+compatible 10 23 ForTokenClassification Albert Bert Camembert Data2VecText DistilBert Electra Ernie EuroBert Ministral3
+compatible 10 23 ForTokenClassification MobileBert ModernBert Qwen2Moe RoCBert Roberta RobertaPreLayerNorm T5Gemma2
+compatible 10 23 ForTokenClassification XLMRoberta XLMRobertaXL Xmod
+compatible 10 23 Model Afmoe Albert BertLMHead Camembert ConditionalDetr Cwm DFine Data2VecText Dbrx DeformableDetr Detr
+compatible 10 23 Model DistilBert Electra Ernie Ernie4_5_VLMoeText
+compatible 10 23 Model Ernie4_5_VLMoeVisionTransformerPretrained Ernie4_5_VL_Moe Ernie4_5_VL_MoeText
+compatible 10 23 Model Ernie4_5_VL_MoeVisionTransformerPretrained EuroBert
+compatible 10 23 Model ExaoneMoe Glm4MoeLite Glm4vMoeVision Glm4vVision GlmImageText GlmImageVision GlmMoeDsa GlmOcrText
+compatible 10 23 Model GlmOcrVision GraniteMoe GraniteMoeHybrid GraniteMoeShared HiggsAudioV2 Jais2 JetMoe Lfm2Moe
+compatible 10 23 Model LwDetr MLCDVision MiniMaxM2 Ministral3 MobileBert ModernBert NanoChat Olmoe PPDocLayoutV2
+compatible 10 23 Model PPDocLayoutV3 PaddleOCRText PaddleOCRVision PeAudioFrameLevel Phimoe Pixio Qwen2Moe RTDetr
+compatible 10 23 Model RTDetrV2 RoCBert Roberta RobertaPreLayerNorm Sam3Tracker Sam3TrackerVideo Sam3ViT Sam3Video
+compatible 10 23 Model Sam3Vision SolarOpen T5Gemma2 VideoLlama3Vision XLMRobertaXL Xmod Youtu
+compatible 10 23 PreTrainedModel Afmoe Albert Bert BertGeneration Camembert ConditionalDetr Cwm DFine Data2VecText Dbrx
+compatible 10 23 PreTrainedModel DeformableDetr Detr DistilBert Electra Ernie Ernie4_5_VLMoe Ernie4_5_VL_Moe EuroBert
+compatible 10 23 PreTrainedModel ExaoneMoe FastVlm Glm46V Glm4MoeLite GlmImage GlmMoeDsa GlmOcr GraniteMoe
+compatible 10 23 PreTrainedModel GraniteMoeHybrid GraniteMoeShared HiggsAudioV2 Jais2 JetMoe Lasr Lfm2Moe LightOnOcr
+compatible 10 23 PreTrainedModel LwDetr LwDetrViT MLCD MiniMaxM2 Ministral3 MobileBert ModernBert ModernVBert NanoChat
+compatible 10 23 PreTrainedModel Olmoe PPDocLayoutV2 PPDocLayoutV3 PaddleOCRVL Phimoe Pixio Qwen2Moe RTDetr RTDetrV2
+compatible 10 23 PreTrainedModel RoCBert Roberta RobertaPreLayerNorm Sam3 Sam3Tracker Sam3TrackerVideo Sam3Video
+compatible 10 23 PreTrainedModel SolarOpen T5Gemma2 VideoLlama3 VoxtralRealtime XLMRoberta XLMRobertaXL Xmod Youtu
+compatible 11 23 - PPOCRV5MobileRecEncoderWithSVTR PPOCRV5ServerRecEncoderWithSVTR
+compatible 11 23 ForCausalLM Mistral4
+compatible 11 23 ForConditionalGeneration PI0
+compatible 11 23 ForDepthEstimation CHMv2
+compatible 11 23 ForImageSegmentation CLIPSeg
+compatible 11 23 ForMaskedLM JinaEmbeddingsV3 NomicBert
+compatible 11 23 ForQuestionAnswering JinaEmbeddingsV3
+compatible 11 23 ForSequenceClassification JinaEmbeddingsV3 Mistral4 NomicBert Olmo Olmo2 Olmo3
+factory 11 23 ForTableRecognition AutoModel
+compatible 11 23 ForTextRecognition PPOCRV5MobileRec PPOCRV5ServerRec
+factory 11 23 ForTextRecognition AutoModel
+compatible 11 23 ForTokenClassification JinaEmbeddingsV3 Mistral4 NomicBert OpenAIPrivacyFilter
+compatible 11 23 FormerDetrPreTrainedModel Mask
+compatible 11 23 Model AltCLIPText AltCLIPVision CLIPSegText CLIPSegVision ChineseCLIPText ChineseCLIPVision Gemma4Audio
+compatible 11 23 Model Gemma4Text Gemma4Vision HYV3 JinaEmbeddingsV3 Mistral4 NomicBert OpenAIPrivacyFilter OwlViTText
+compatible 11 23 Model OwlViTVision Owlv2Text Owlv2Vision PI0 PPOCRV5MobileRec PPOCRV5ServerRec QianfanOCRVision
+compatible 11 23 Model Sam3LiteTextText XCLIPText XCLIPVision
+compatible 11 23 PreTrainedModel AltCLIP CHMv2 CLIPSeg ChineseCLIP Gemma4 HYV3 JinaEmbeddingsV3 Mistral4 NomicBert
+compatible 11 23 PreTrainedModel OpenAIPrivacyFilter OwlViT Owlv2 PI0 PPOCRV5MobileRec PPOCRV5ServerRec QianfanOCR
+compatible 11 23 PreTrainedModel QianfanOCRVision Sam3LiteText XCLIP
+compatible 13 23 ForObjectDetection Deimv2
+compatible 13 23 Model DeepseekV4 Deimv2 Exaone4_5_Vision Granite4VisionText Laguna
+compatible 13 23 PreTrainedModel DeepseekV4 Deimv2 Exaone4_5_ Gemma4Assistant Granite4Vision Laguna
+compatible 15 15 ForCausalLM Mellum
+compatible 15 23 - PPOCRV6SmallRecEncoderWithSVTR
+compatible 15 23 Backbone Beit RfDetrDinov2 Sapiens2 Swin
+compatible 15 23 Encoder AudioFlamingo3 GlmAsr GraniteSpeechCTC GraniteSpeechPlusCTC
+compatible 15 23 ForCausalLM Gemma4Unified HyperCLOVAX MiniMaxM3VL
+compatible 15 23 ForImageClassification Beit Segformer Swin
+compatible 15 23 ForImageMatting Sapiens2
+factory 15 23 ForImageMatting AutoModel
+compatible 15 23 ForInstanceSegmentation RfDetr
+compatible 15 23 ForMaskedImageModeling Beit Swin
+compatible 15 23 ForNormalEstimation Sapiens2
+factory 15 23 ForNormalEstimation AutoModel
+compatible 15 23 ForObjectDetection RfDetr
+compatible 15 23 ForPointmapEstimation Sapiens2
+factory 15 23 ForPointmapEstimation AutoModel
+compatible 15 23 ForPoseEstimation Sapiens2
+factory 15 23 ForPoseEstimation AutoModel
+compatible 15 23 ForRNNT Parakeet
+factory 15 23 ForRNNT AutoModel
+compatible 15 23 ForSemanticSegmentation Beit Sapiens2 Segformer
+compatible 15 23 ForTDT Parakeet
+factory 15 23 ForTDT AutoModel
+compatible 15 23 ForTextRecognition PPOCRV6SmallRec PPOCRV6TinyRec
+compatible 15 23 Model Beit Cohere2Moe DeepseekOcr2Text DeepseekOcr2Vision DeepseekV32 DiffusionGemmaDecoder
+compatible 15 23 Model DiffusionGemmaEncoder DiffusionGemmaEncoderText Gemma4UnifiedText HrmText HyperCLOVAX Mellum
+compatible 15 23 Model MiniMaxM3VLText MiniMaxM3VLVision PPOCRV6SmallRec PPOCRV6TinyRec RfDetr Sapiens2 Segformer Swin
+compatible 15 23 PreTrainedModel AudioFlamingo3 Beit Cohere2Moe Cosmos3Omni DeepseekOcr2 DeepseekOcr2Text DeepseekV32
+compatible 15 23 PreTrainedModel DiffusionGemma Gemma4Unified Gemma4UnifiedAssistant GlmAsr GraniteSpeech
+compatible 15 23 PreTrainedModel GraniteSpeechPlus HrmText HyperCLOVAX Mellum MiniMaxM3VL MusicFlamingo PPOCRV6SmallRec
+compatible 15 23 PreTrainedModel PPOCRV6TinyRec RfDetr RfDetrDinov2 Sapiens2 Segformer Swin VibeVoiceAsr
+compatible 22 23 - HunYuanVLVisionTransformer
+compatible 22 23 Encoder FunAsrNano GraniteSpeech5 NemotronAsrStreaming Qwen3ASR
+compatible 22 23 ForAudioFrameClassification Nemotron3Diarization
+compatible 22 23 ForCTC GraniteSpeech5
+compatible 22 23 ForCausalLM AXK1 AXK2 CohereCompass DiffLlama Moshi Nemotron RecurrentGemma
+compatible 22 23 ForConditionalGeneration KyutaiSpeechToText Moshi
+compatible 22 23 ForMaskedLM Esmc Gte NeoMME
+compatible 22 23 ForQuestionAnswering DiffLlama Nemotron
+compatible 22 23 ForRNNT Nemotron3_5Asr NemotronAsrStreaming
+compatible 22 23 ForRetrieval NeoMME
+compatible 22 23 ForSequenceClassification AXK1 AXK2 CTRL CohereCompassText DiffLlama Esmc GPTBigCode Gte MiniCPM3
+compatible 22 23 ForSequenceClassification Nemotron
+compatible 22 23 ForTokenClassification AXK1 AXK2 DiffLlama Esmc GPTBigCode Gte Nemotron
+compatible 22 23 ForVideoClassification VideoPrism
+compatible 22 23 FormerModel Blip2Q InstructBlipQ InstructBlipVideoQ
+compatible 22 23 Model AXK1 AXK2 CTRL CTRLLMHead CohereCompassText CohereCompassVision Cosmos3EdgeText Cosmos3EdgeVision
+compatible 22 23 Model DiffLlama EmbeddingGemma2Text Esmc GPTBigCode Glm5NextText Glm5NextVision GraniteMoeSWA
+compatible 22 23 Model GraniteSWA Gte HYV4 HunYuanVLText Kimi_K25Vision KyutaiSpeechToText MiMoV2Flash Mimi MiniCPM3
+compatible 22 23 Model Moshi MuseGlimmerText MuseGlimmerVision Nemotron Nemotron3Diarization Nemotron3DiarizationAudio
+compatible 22 23 Model NeoMME NeuCodec Qwen2_5_VisionTransformerPretrained RecurrentGemma Step3p7Text Step3p7Vision
+compatible 22 23 Model Tipsv2Text Tipsv2Vision VibeVoice VideoPrismText VideoPrismVideo VideoPrismVision Xcodec2 Zaya
+compatible 22 23 PreTrainedModel AXK1 AXK2 CTRL CohereCompass Cosmos3Edge DiffLlama EmbeddingGemma2 Esmc FunAsrNano
+compatible 22 23 PreTrainedModel GPTBigCode Glm5Next GraniteMoeSWA GraniteSWA GraniteSpeech5 Gte HYV4 HunYuanVL
+compatible 22 23 PreTrainedModel HyperCLOVAXVisionV2 Kimi_K25 KyutaiSpeechToText MiMoV2Flash Mimi MiniCPM3 Moshi
+compatible 22 23 PreTrainedModel MuseGlimmer MuseGlimmerAssistant Nemotron Nemotron3Diarization Nemotron3_5Asr
+compatible 22 23 PreTrainedModel NemotronAsrStreaming NeoMME NeuCodec Qwen3ASR RecurrentGemma Step3p7 Tipsv2 Tipsv2Text
+compatible 22 23 PreTrainedModel Tipsv2Vision VibeVoice VideoPrism Xcodec2 Zaya
+incompatible 6 8 - AdaptiveEmbedding BertLayer BigBirdLayer CanineLayer ConvBertLayer EdgeTamVideoInferenceSession
+incompatible 6 8 - FNetLayer FalconMambaCache GLPNLayer GPTNeoXJapaneseLayer GPTNeoXLayer LayoutLMv2Layer
+incompatible 6 8 - LongformerSelfAttention LxmertXLayer MPNetLayer MambaCache MobileBertLayer ModalEmbeddings MraLayer
+incompatible 6 8 - NllbMoeSparseMLP NllbMoeTop2Router NystromformerLayer PerceiverLayer QDQBertLayer Qwen2RMSNorm
+incompatible 6 8 - ReformerAttention ReformerLayer RemBertLayer RoCBertLayer Sam2VideoInferenceSession
+incompatible 6 8 - SeamlessM4THifiGan SegformerLayer SplinterLayer SqueezeBertModule SwitchTransformersSparseMLP
+incompatible 6 8 - SwitchTransformersTop1Router ViTMAELayer ViltLayer VisualBertLayer YosoLayer
+incompatible 6 8 Backbone Auto
+incompatible 6 8 Encoder GraniteSpeechCTC Lxmert LxmertVisualFeature
+incompatible 6 8 ForAudioClassification AutoModel
+incompatible 6 8 ForAudioFrameClassification AutoModel
+incompatible 6 8 ForAudioTokenization AutoModel
+incompatible 6 8 ForAudioXVector AutoModel
+incompatible 6 8 ForCTC AutoModel
+incompatible 6 8 ForCausalLM AutoModel GPTJ GraniteMoeHybrid
+incompatible 6 8 ForClassification MMBT
+incompatible 6 8 ForDepthEstimation AutoModel
+incompatible 6 8 ForDocumentQuestionAnswering AutoModel
+incompatible 6 8 ForImageClassification AutoModel
+incompatible 6 8 ForImageSegmentation AutoModel
+incompatible 6 8 ForImageTextToText AutoModel
+incompatible 6 8 ForImageToImage AutoModel
+incompatible 6 8 ForInstanceSegmentation AutoModel
+incompatible 6 8 ForKeypointDetection AutoModel
+incompatible 6 8 ForKeypointMatching AutoModel
+incompatible 6 8 ForMaskGeneration AutoModel
+incompatible 6 8 ForMaskedImageModeling AutoModel
+incompatible 6 8 ForMaskedLM AutoModel
+incompatible 6 8 ForMultipleChoice AutoModel
+incompatible 6 8 ForNextSentencePrediction AutoModel
+incompatible 6 8 ForObjectDetection AutoModel
+incompatible 6 8 ForPreTraining AutoModel
+incompatible 6 8 ForQuestionAnswering AutoModel
+incompatible 6 8 ForSemanticSegmentation AutoModel
+incompatible 6 8 ForSeq2SeqLM AutoModel
+incompatible 6 8 ForSequenceClassification AutoModel
+incompatible 6 8 ForSpeechSeq2Seq AutoModel
+incompatible 6 8 ForTableQuestionAnswering AutoModel
+incompatible 6 8 ForTextEncoding AutoModel
+incompatible 6 8 ForTextToSpectrogram AutoModel
+incompatible 6 8 ForTextToWaveform AutoModel
+incompatible 6 8 ForTimeSeriesPrediction AutoModel
+incompatible 6 8 ForTokenClassification AutoModel
+incompatible 6 8 ForUniversalSegmentation AutoModel
+incompatible 6 8 ForVideoClassification AutoModel
+incompatible 6 8 ForVision2Seq AutoModel
+incompatible 6 8 ForVisualQuestionAnswering AutoModel
+incompatible 6 8 ForZeroShotImageClassification AutoModel
+incompatible 6 8 ForZeroShotObjectDetection AutoModel
+incompatible 6 8 FormerLayer Ro
+incompatible 6 8 Head AutoModelWithLM
+incompatible 6 8 Model Auto MMBT
+incompatible 6 9 - JukeboxPrior JukeboxVQVAE RealmEmbedder RealmReader RealmScorer
+incompatible 6 9 Backbone Nat
+incompatible 6 9 Decoder BertGeneration XLMProphetNet
+incompatible 6 9 Encoder BertGeneration Gemma3nAudio RealmKnowledgeAug XLMProphetNet
+incompatible 6 9 ForAudioVisualClassification Tvlt
+incompatible 6 9 ForCTC MCTCT
+incompatible 6 9 ForCausalLM Camembert Data2VecText Electra Ernie GraniteMoeShared JetMoe Mega OpenLlama Phimoe RoCBert
+incompatible 6 9 ForCausalLM Roberta RobertaPreLayerNorm Speech2Text2 XLMProphetNet XLMRoberta XLMRobertaXL Xmod
+incompatible 6 9 ForConditionalGeneration GPTSanJapanese Whisper XLMProphetNet
+incompatible 6 9 ForGraphClassification Graphormer
+incompatible 6 9 ForImageClassification EfficientFormer Nat Van ViTHybrid
+incompatible 6 9 ForImageClassificationWithTeacher EfficientFormer
+incompatible 6 9 ForInformationExtraction ErnieM
+incompatible 6 9 ForMaskedLM Albert Bert Camembert Data2VecText DistilBert Electra Ernie Mega MobileBert ModernBert
+incompatible 6 9 ForMaskedLM Nezha QDQBert RoCBert Roberta RobertaPreLayerNorm Wav2Vec2 XLMRoberta XLMRobertaXL Xmod
+incompatible 6 9 ForMultipleChoice Albert Bert Camembert Data2VecText DistilBert Electra Ernie ErnieM Mega MobileBert
+incompatible 6 9 ForMultipleChoice ModernBert Nezha QDQBert RoCBert Roberta RobertaPreLayerNorm XLMRoberta XLMRobertaXL
+incompatible 6 9 ForMultipleChoice Xmod
+incompatible 6 9 ForNextSentencePrediction Bert Ernie MobileBert Nezha QDQBert
+incompatible 6 9 ForObjectDetection ConditionalDetr DFine DeformableDetr Deta Detr RTDetr RTDetrV2
+incompatible 6 9 ForOpenQA Realm
+incompatible 6 9 ForPreTraining Albert Bert Electra Ernie MobileBert Nezha RoCBert Tvlt
+incompatible 6 9 ForQuestionAnswering Albert Bert Camembert Data2VecText DistilBert Electra Ernie ErnieM Mega MobileBert
+incompatible 6 9 ForQuestionAnswering ModernBert Nezha QDQBert Qwen2Moe RoCBert Roberta RobertaPreLayerNorm XLMRoberta
+incompatible 6 9 ForQuestionAnswering XLMRobertaXL Xmod
+incompatible 6 9 ForSegmentation ConditionalDetr Detr
+incompatible 6 9 ForSequenceClassification Albert Camembert Data2VecText DistilBert Electra Ernie ErnieM JetMoe LED Mega
+incompatible 6 9 ForSequenceClassification MobileBert ModernBert Nezha OpenLlama Phimoe QDQBert Qwen2Moe RoCBert Roberta
+incompatible 6 9 ForSequenceClassification RobertaPreLayerNorm TransfoXL XLMRobertaXL Xmod
+incompatible 6 9 ForTokenClassification Albert Bert Camembert Data2VecText DistilBert Electra Ernie ErnieM Mega
+incompatible 6 9 ForTokenClassification MobileBert ModernBert Nezha QDQBert Qwen2Moe RoCBert Roberta RobertaPreLayerNorm
+incompatible 6 9 ForTokenClassification XLMRoberta XLMRobertaXL Xmod
+incompatible 6 9 FormerModel Efficient
+incompatible 6 9 FormerPreTrainedModel Efficient
+incompatible 6 9 Head SegformerDecode
+incompatible 6 9 Model Albert BertLMHead Camembert ConditionalDetr DFine Data2VecText Dbrx DeformableDetr Deta Detr
+incompatible 6 9 Model DistilBert Electra Ernie ErnieM GPTSanJapanese GraniteMoe GraniteMoeHybrid GraniteMoeShared
+incompatible 6 9 Model Graphormer JetMoe Jukebox MCTCT MLCDVision Mega MobileBert ModernBert Nat Nezha Olmoe OpenLlama
+incompatible 6 9 Model Phimoe QDQBert QDQBertLMHead Qwen2Moe RTDetr RTDetrV2 RetriBert RoCBert Roberta
+incompatible 6 9 Model RobertaPreLayerNorm TrajectoryTransformer TransfoXL TransfoXLLMHead Tvlt Van ViTHybrid
+incompatible 6 9 Model XLMProphetNet XLMRobertaXL Xmod
+incompatible 6 9 PreTrainedModel Albert Bert BertGeneration Camembert ConditionalDetr DFine Data2VecText Dbrx
+incompatible 6 9 PreTrainedModel DeformableDetr Deta Detr DistilBert Electra Ernie ErnieM GPTSanJapanese GraniteMoe
+incompatible 6 9 PreTrainedModel GraniteMoeHybrid GraniteMoeShared Graphormer JetMoe Jukebox MCTCT MLCD Mega MobileBert
+incompatible 6 9 PreTrainedModel ModernBert Nat Nezha Olmoe OpenLlama Phimoe QDQBert Qwen2Moe RTDetr RTDetrV2 Realm
+incompatible 6 9 PreTrainedModel RetriBert RoCBert Roberta RobertaPreLayerNorm Speech2Text2 TrajectoryTransformer
+incompatible 6 9 PreTrainedModel TransfoXL Tvlt Van ViTHybrid XLMProphetNet XLMRoberta XLMRobertaXL Xmod
+incompatible 6 10 ForConditionalGeneration GraniteSpeech
+incompatible 6 10 ForImageSegmentation CLIPSeg
+incompatible 6 10 ForObjectDetection OwlViT Owlv2
+incompatible 6 10 Model AltCLIP AltCLIPText AltCLIPVision CLIPSeg CLIPSegText CLIPSegVision ChineseCLIP ChineseCLIPText
+incompatible 6 10 Model ChineseCLIPVision OwlViT OwlViTText OwlViTVision Owlv2 Owlv2Text Owlv2Vision XCLIP XCLIPText
+incompatible 6 10 Model XCLIPVision
+incompatible 6 10 PreTrainedModel AltCLIP CLIPSeg ChineseCLIP OwlViT Owlv2 XCLIP
+incompatible 6 14 Backbone Beit Swin
+incompatible 6 14 ForImageClassification Beit Segformer ShieldGemma2 Swin
+incompatible 6 14 ForMaskedImageModeling Beit Swin
+incompatible 6 14 ForSemanticSegmentation Beit Segformer
+incompatible 6 14 Model Beit Segformer Swin
+incompatible 6 14 PreTrainedModel Beit GraniteSpeech Segformer Swin
+incompatible 6 19 ForCausalLM FalconMamba Mamba Mamba2
+incompatible 6 21 ForCausalLM DiffLlama Moshi Nemotron RecurrentGemma
+incompatible 6 21 ForConditionalGeneration KyutaiSpeechToText Moshi
+incompatible 6 21 ForQuestionAnswering DiffLlama Nemotron
+incompatible 6 21 ForSequenceClassification CTRL DiffLlama GPTBigCode Nemotron
+incompatible 6 21 ForTokenClassification DiffLlama GPTBigCode Nemotron
+incompatible 6 21 FormerModel Blip2Q InstructBlipQ InstructBlipVideoQ
+incompatible 6 21 Model CTRL CTRLLMHead DiffLlama GPTBigCode KyutaiSpeechToText Mimi Moshi Nemotron RecurrentGemma
+incompatible 6 21 PreTrainedModel CTRL DiffLlama GPTBigCode KyutaiSpeechToText Mimi Moshi Nemotron RecurrentGemma
+incompatible 6 23 Model BayesianDetector PreTrained
+incompatible 6 23 - BltPatcher ClapAudioModelWithProjection ClapTextModelWithProjection DPRPretrainedReader DPRReader
+incompatible 6 23 - FastSpeech2ConformerHifiGan FastSpeech2ConformerWithHifiGan FlavaImageCodebook JanusVQVAE
+incompatible 6 23 - SeamlessM4TCodeHifiGan SpeechT5HifiGan
+incompatible 6 23 Backbone Bit ConvNext ConvNextV2 Dinat Florence2Vision FocalNet HGNetV2 Hiera PvtV2 RTDetrResNet
+incompatible 6 23 Backbone ResNet Swinv2 TextNet Timm VitDet VitPose
+incompatible 6 23 Decoder Clvp ProphetNet
+incompatible 6 23 Encoder Clvp DPRContext DPRPretrainedContext DPRPretrainedQuestion DPRQuestion ProphetNet Qwen2Audio
+incompatible 6 23 ForAudioClassification Whisper
+incompatible 6 23 ForAudioFrameClassification Data2VecAudio UniSpeechSat Wav2Vec2 Wav2Vec2Bert Wav2Vec2Conformer WavLM
+incompatible 6 23 ForCTC Data2VecAudio Hubert SEW SEWD UniSpeech UniSpeechSat Wav2Vec2 Wav2Vec2Bert Wav2Vec2Conformer
+incompatible 6 23 ForCTC WavLM
+incompatible 6 23 ForCausalImageModeling ImageGPT
+incompatible 6 23 ForCausalLM Bamba Bart BigBird BigBirdPegasus BioGpt Blenderbot BlenderbotSmall Bloom Blt Clvp CodeGen
+incompatible 6 23 ForCausalLM CpmAnt Falcon GPTNeo GPTNeoXJapanese Git Jamba MBart Marian MegatronBert Mpt Musicgen
+incompatible 6 23 ForCausalLM MusicgenMelody Mvp PLBart Pegasus ProphetNet RemBert RoFormer Rwkv TrOCR Whisper XGLM
+incompatible 6 23 ForCausalLM Zamba Zamba2 xLSTM
+incompatible 6 23 ForClassification PatchTST
+incompatible 6 23 ForConditionalGeneration Bart BigBirdPegasus Blenderbot BlenderbotSmall Blip ClvpModel DeepseekVL
+incompatible 6 23 ForConditionalGeneration DeepseekVLHybrid Dia FSMT Florence2 Janus LED LongT5 M2M100 MBart MT5
+incompatible 6 23 ForConditionalGeneration Moonshine Musicgen MusicgenMelody Mvp NllbMoe PLBart Pegasus PegasusX
+incompatible 6 23 ForConditionalGeneration Pix2Struct Pop2Piano ProphetNet SeamlessM4TTextToUnit Speech2Text
+incompatible 6 23 ForConditionalGeneration SwitchTransformers T5 UMT5 Udop
+incompatible 6 23 ForContrastiveLearning BridgeTower
+incompatible 6 23 ForDepthEstimation DepthAnything DepthPro GLPN PromptDepthAnything ZoeDepth
+incompatible 6 23 ForEntityClassification Luke
+incompatible 6 23 ForEntityPairClassification Luke
+incompatible 6 23 ForEntitySpanClassification Luke
+incompatible 6 23 ForGeneration RagSequence RagToken
+incompatible 6 23 ForImageAndTextRetrieval BridgeTower Vilt
+incompatible 6 23 ForImageClassification Bit ConvNext ConvNextV2 Cvt Data2VecVision Dinat DonutSwin EfficientNet
+incompatible 6 23 ForImageClassification FocalNet HGNetV2 Hiera ImageGPT Levit MobileNetV1 MobileNetV2 MobileViT
+incompatible 6 23 ForImageClassification MobileViTV2 PoolFormer Pvt PvtV2 RegNet ResNet SwiftFormer Swinv2 TextNet
+incompatible 6 23 ForImageClassification TimmWrapper
+incompatible 6 23 ForImageClassificationConvProcessing Perceiver
+incompatible 6 23 ForImageClassificationFourier Perceiver
+incompatible 6 23 ForImageClassificationLearned Perceiver
+incompatible 6 23 ForImageClassificationWithTeacher Levit
+incompatible 6 23 ForImageMatting VitMatte
+incompatible 6 23 ForImageSegmentation SegGpt
+incompatible 6 23 ForImageSuperResolution Swin2SR
+incompatible 6 23 ForImageTextRetrieval Blip
+incompatible 6 23 ForImagesAndTextClassification Vilt
+incompatible 6 23 ForInstanceSegmentation MaskFormer
+incompatible 6 23 ForKeypointDetection SuperPoint
+incompatible 6 23 ForKeypointMatching EfficientLoFTR LightGlue SuperGlue
+incompatible 6 23 ForMaskedImageModeling FocalNet Swinv2
+incompatible 6 23 ForMaskedLM BigBird BridgeTower ConvBert Deberta DebertaV2 FNet Funnel IBert LayoutLM Longformer Luke
+incompatible 6 23 ForMaskedLM MPNet MegatronBert Mra Nystromformer Perceiver Reformer RemBert RoFormer SqueezeBert Tapas
+incompatible 6 23 ForMaskedLM Vilt Yoso
+incompatible 6 23 ForMultimodalAutoencoding Perceiver
+incompatible 6 23 ForMultipleChoice BigBird Canine ConvBert DebertaV2 FNet Flaubert Funnel IBert Longformer Luke MPNet
+incompatible 6 23 ForMultipleChoice MegatronBert Mra Nystromformer RemBert RoFormer SqueezeBert VisualBert XLM XLNet
+incompatible 6 23 ForMultipleChoice Yoso
+incompatible 6 23 ForNextSentencePrediction FNet MegatronBert
+incompatible 6 23 ForObjectDetection DabDetr GroundingDino MMGroundingDino OmDetTurbo TableTransformer
+incompatible 6 23 ForOpticalFlow Perceiver
+incompatible 6 23 ForPoseEstimation VitPose
+incompatible 6 23 ForPreTraining BigBird FNet Flava Funnel Hiera Lxmert MegatronBert Splinter UniSpeech UniSpeechSat
+incompatible 6 23 ForPreTraining VisualBert Wav2Vec2 Wav2Vec2Conformer
+incompatible 6 23 ForPrediction Autoformer Informer PatchTSMixer PatchTST TimeSeriesTransformer TimesFmModel
+incompatible 6 23 ForPretraining PatchTSMixer PatchTST
+incompatible 6 23 ForProteinFolding Esm
+incompatible 6 23 ForProteinText2Text Evolla
+incompatible 6 23 ForQuestionAnswering Bart BigBird BigBirdPegasus Blip Bloom Canine ConvBert Deberta DebertaV2 FNet
+incompatible 6 23 ForQuestionAnswering Falcon Flaubert Funnel GPTJ GPTNeo IBert LED LayoutLM LayoutLMv2 LayoutLMv3 Lilt
+incompatible 6 23 ForQuestionAnswering Longformer Luke Lxmert MBart MPNet MT5 MarkupLM MegatronBert Mpt Mra Mvp
+incompatible 6 23 ForQuestionAnswering Nystromformer Qwen3Next Reformer RemBert RoFormer Splinter SqueezeBert T5 Tapas
+incompatible 6 23 ForQuestionAnswering UMT5 Vilt VisualBert XLM XLNet Yoso
+incompatible 6 23 ForQuestionAnsweringSimple Flaubert XLM XLNet
+incompatible 6 23 ForRegionToPhraseAlignment VisualBert
+incompatible 6 23 ForRegression PatchTSMixer PatchTST
+incompatible 6 23 ForRetrieval ColPali ColQwen2
+incompatible 6 23 ForSceneTextRecognition Mgpstr
+incompatible 6 23 ForSemanticSegmentation Data2VecVision MobileNetV2 MobileViT MobileViTV2 UperNet
+incompatible 6 23 ForSequenceClassification Bart BigBird BigBirdPegasus BioGpt Bloom Canine ConvBert Data2VecAudio
+incompatible 6 23 ForSequenceClassification Deberta DebertaV2 FNet Falcon Flaubert Funnel GPTJ GPTNeo Hubert IBert Jamba
+incompatible 6 23 ForSequenceClassification LayoutLM LayoutLMv2 LayoutLMv3 Lilt Longformer Luke MBart MPNet MT5 MarkupLM
+incompatible 6 23 ForSequenceClassification MegatronBert Mpt Mra Mvp Nystromformer OpenAIGPT PLBart Perceiver Qwen3Next
+incompatible 6 23 ForSequenceClassification Reformer RemBert RoFormer SEW SEWD SqueezeBert StableLm T5 Tapas UMT5
+incompatible 6 23 ForSequenceClassification UniSpeech UniSpeechSat Wav2Vec2 Wav2Vec2Bert Wav2Vec2Conformer WavLM XLM
+incompatible 6 23 ForSequenceClassification XLNet Yoso Zamba Zamba2
+incompatible 6 23 ForSpeechToSpeech SeamlessM4T SeamlessM4Tv2 SpeechT5
+incompatible 6 23 ForSpeechToText SeamlessM4T SeamlessM4Tv2 SpeechT5
+incompatible 6 23 ForTextToSpeech SeamlessM4T SeamlessM4Tv2 SpeechT5
+incompatible 6 23 ForTextToText SeamlessM4T SeamlessM4Tv2
+incompatible 6 23 ForTimeSeriesClassification PatchTSMixer
+incompatible 6 23 ForTokenClassification BigBird BioGpt Bloom Bros BrosSpadeEE BrosSpadeEL Canine ConvBert Deberta
+incompatible 6 23 ForTokenClassification DebertaV2 FNet Falcon Flaubert Funnel GPTNeo IBert LayoutLM LayoutLMv2
+incompatible 6 23 ForTokenClassification LayoutLMv3 Lilt Longformer Luke MPNet MT5 MarkupLM MegatronBert Mpt Mra
+incompatible 6 23 ForTokenClassification Nystromformer Qwen3Next RemBert RoFormer SqueezeBert StableLm T5 UMT5 Vilt XLM
+incompatible 6 23 ForTokenClassification XLNet Yoso
+incompatible 6 23 ForUniversalSegmentation Eomt Mask2Former OneFormer
+incompatible 6 23 ForVideoClassification Timesformer VJEPA2
+incompatible 6 23 ForVideoGrounding Tvp
+incompatible 6 23 ForVisualReasoning VisualBert
+incompatible 6 23 ForXVector Data2VecAudio UniSpeechSat Wav2Vec2 Wav2Vec2Bert Wav2Vec2Conformer WavLM
+incompatible 6 23 FormerModel Mask Mask2 One Pool Ro Swift
+incompatible 6 23 FormerPreTrainedModel Mask Mask2 One Pool Ro Swift
+incompatible 6 23 FormerSwinBackbone Mask
+incompatible 6 23 FormerSwinModel Mask
+incompatible 6 23 FormerSwinPreTrainedModel Mask
+incompatible 6 23 Head ReformerModelWithLM
+incompatible 6 23 Model Aimv2 Aimv2Text Aimv2Vision Align AlignText AlignVision Autoformer Bamba Bark BarkCausal
+incompatible 6 23 Model BarkCoarse BarkFine BarkSemantic Bart BartPretrained BigBird BigBirdPegasus BioGpt Bit
+incompatible 6 23 Model Blenderbot BlenderbotSmall Blip BlipText BlipTextLMHead BlipVision Bloom Blt BridgeTower Bros
+incompatible 6 23 Model Canine Clap ClapAudio ClapText Clvp CodeGen ConvBert ConvNext ConvNextV2 CpmAnt Cvt
+incompatible 6 23 Model DINOv3ConvNext DabDetr Dac Data2VecAudio Data2VecVision Deberta DebertaV2 DecisionTransformer
+incompatible 6 23 Model DecisionTransformerGPT2 DeepseekVL DeepseekVLHybrid DepthPro Dia Dinat DonutSwin EfficientLoFTR
+incompatible 6 23 Model EfficientNet Encodec EncoderDecoder Evolla FNet FSMT Falcon FalconH1 FalconMamba
+incompatible 6 23 Model FastSpeech2Conformer Flaubert FlaubertWithLMHead Flava FlavaImage FlavaMultimodal FlavaText
+incompatible 6 23 Model Florence2 FocalNet Funnel FunnelBase GLPN GPTJ GPTNeo GPTNeoXJapanese Git GitVision
+incompatible 6 23 Model GroundingDino GroupViT GroupViTText GroupViTVision Hiera Hubert IBert ImageGPT Informer Jamba
+incompatible 6 23 Model Janus JanusVision LED LayoutLM LayoutLMv2 LayoutLMv3 Levit Lilt LongT5 LongT5Encoder Longformer
+incompatible 6 23 Model Luke Lxmert M2M100 MBart MMGroundingDino MPNet MT5 MT5Encoder Mamba Mamba2 Marian MarianMT
+incompatible 6 23 Model MarkupLM MegatronBert Mgpstr MobileNetV1 MobileNetV2 MobileViT MobileViTV2 Moonshine Mpt Mra
+incompatible 6 23 Model Musicgen MusicgenMelody Mvp NllbMoe Nystromformer OpenAIGPT OpenAIGPTDoubleHeads OpenAIGPTLMHead
+incompatible 6 23 Model PLBart PatchTSMixer PatchTST Pegasus PegasusX Perceiver Phi4MultimodalAudio Pix2StructText
+incompatible 6 23 Model Pix2StructVision PretrainedBart PretrainedFSMT ProphetNet Pvt PvtV2 Qwen3Next Rag Reformer
+incompatible 6 23 Model RegNet RemBert ResNet Rwkv SEW SEWD Sam SamHQ SamHQVision SamVision SeamlessM4T
+incompatible 6 23 Model SeamlessM4TTextToUnit SeamlessM4Tv2 SegGpt Speech2Text SpeechEncoderDecoder SpeechT5 Splinter
+incompatible 6 23 Model SqueezeBert StableLm Swin2SR Swinv2 SwitchTransformers SwitchTransformersEncoder T5 T5Encoder
+incompatible 6 23 Model TableTransformer Tapas TextNet TimeSeriesTransformer TimesFm Timesformer TimmWrapper Tvp UMT5
+incompatible 6 23 Model UMT5Encoder Udop UdopEncoder UniSpeech UniSpeechSat UnivNet VJEPA2 Vilt VisionEncoderDecoder
+incompatible 6 23 Model VisionTextDualEncoder VisualBert VitDet Vits Wav2Vec2 Wav2Vec2Bert Wav2Vec2Conformer WavLM
+incompatible 6 23 Model Whisper XGLM XLM XLMWithLMHead XLNet XLNetLMHead Xcodec Yoso Zamba Zamba2 xLSTM
+incompatible 6 23 PreTrainedModel Aimv2 Align Autoformer Bamba Bark Bart BigBird BigBirdPegasus BioGpt Bit Blenderbot
+incompatible 6 23 PreTrainedModel BlenderbotSmall Blip BlipText Bloom Blt BridgeTower Bros Canine Clap Clvp CodeGen
+incompatible 6 23 PreTrainedModel ColPali ColQwen2 ConvBert ConvNext ConvNextV2 CpmAnt Cvt DINOv3ConvNext DPR DabDetr
+incompatible 6 23 PreTrainedModel Dac Data2VecAudio Data2VecVision Deberta DebertaV2 DecisionTransformer
+incompatible 6 23 PreTrainedModel DecisionTransformerGPT2 DeepseekVL DeepseekVLHybrid DepthAnything DepthPro Dia Dinat
+incompatible 6 23 PreTrainedModel DonutSwin EfficientLoFTR EfficientNet Encodec Eomt Evolla FNet Falcon FalconH1
+incompatible 6 23 PreTrainedModel FalconMamba FastSpeech2Conformer Flaubert Flava Florence2 Florence2Vision FocalNet
+incompatible 6 23 PreTrainedModel Funnel GLPN GPTJ GPTNeo GPTNeoXJapanese Git GroundingDino GroupViT HGNetV2 Hiera
+incompatible 6 23 PreTrainedModel Hubert IBert ImageGPT Informer Jamba Janus LED LayoutLM LayoutLMv2 LayoutLMv3 Levit
+incompatible 6 23 PreTrainedModel LightGlue Lilt LongT5 Longformer Luke Lxmert M2M100 MBart MMGroundingDino MPNet MT5
+incompatible 6 23 PreTrainedModel Mamba Mamba2 Marian MarkupLM MegatronBert Mgpstr MobileNetV1 MobileNetV2 MobileViT
+incompatible 6 23 PreTrainedModel MobileViTV2 Moonshine Mpt Mra Musicgen MusicgenMelody Mvp NllbMoe Nystromformer
+incompatible 6 23 PreTrainedModel OmDetTurbo OpenAIGPT PLBart PatchTSMixer PatchTST Pegasus PegasusX Perceiver
+incompatible 6 23 PreTrainedModel Phi4MultimodalAudio Pix2Struct Pop2Piano PromptDepthAnything ProphetNet Pvt PvtV2
+incompatible 6 23 PreTrainedModel Qwen2Audio Qwen3Next RTDetrResNet Rag Reformer RegNet RemBert ResNet Rwkv SEW SEWD Sam
+incompatible 6 23 PreTrainedModel SamHQ SeamlessM4T SeamlessM4Tv2 SegGpt Speech2Text SpeechT5 Splinter SqueezeBert
+incompatible 6 23 PreTrainedModel StableLm SuperGlue SuperPoint Swin2SR Swinv2 SwitchTransformers T5 TableTransformer
+incompatible 6 23 PreTrainedModel Tapas TextNet TimeSeriesTransformer TimesFm Timesformer TimmWrapper TrOCR Tvp UMT5
+incompatible 6 23 PreTrainedModel Udop UniSpeech UniSpeechSat UperNet VJEPA2 Vilt VisualBert VitDet VitMatte VitPose
+incompatible 6 23 PreTrainedModel VitPoseBackbone Vits Wav2Vec2 Wav2Vec2Bert Wav2Vec2Conformer WavLM Whisper XGLM XLM
+incompatible 6 23 PreTrainedModel XLNet Xcodec Yoso Zamba Zamba2 ZoeDepth xLSTM
+incompatible 10 10 ForConditionalGeneration AudioFlamingo3 VibeVoiceAsr
+incompatible 10 14 Encoder AudioFlamingo3 GlmAsr GraniteSpeechCTC
+incompatible 10 14 PreTrainedModel AudioFlamingo3 GlmAsr VibeVoiceAsr
+incompatible 10 16 ForCausalLM Qwen3_5 Qwen3_5Moe
+incompatible 10 23 - PPDocLayoutV2ReadingOrder
+incompatible 10 23 Backbone DINOv3ConvNext
+incompatible 10 23 ForCausalLM OlmoHybrid
+incompatible 10 23 ForConditionalGeneration MoonshineStreaming
+incompatible 10 23 ForPrediction TimesFm2_5Model
+incompatible 10 23 ForRetrieval ColModernVBert
+incompatible 10 23 ForSequenceClassification Qwen3_5
+incompatible 10 23 ForUniversalSegmentation EomtDinov3
+incompatible 10 23 Model HiggsAudioV2Tokenizer MoonshineStreaming NemotronH OlmoHybrid Qwen3_5 Qwen3_5Moe Qwen3_5MoeText
+incompatible 10 23 Model Qwen3_5MoeVision Qwen3_5Text Qwen3_5Vision TimesFm2_5 VibeVoiceAcousticTokenizer
+incompatible 10 23 Model VibeVoiceAcousticTokenizerDecoder VibeVoiceAcousticTokenizerEncoder
+incompatible 10 23 PreTrainedModel ColModernVBert EomtDinov3 HiggsAudioV2Tokenizer MoonshineStreaming NemotronH
+incompatible 10 23 PreTrainedModel OlmoHybrid Qwen3_5 Qwen3_5Moe TimesFm2_5 VibeVoiceAcousticTokenizer
+incompatible 11 14 PreTrainedModel MusicFlamingo
+incompatible 11 23 - UVDocBridge
+incompatible 11 23 Backbone PPLCNet PPLCNetV3 SLANeXt SLANet UVDoc
+incompatible 11 23 ForConditionalGeneration CohereAsr
+incompatible 11 23 ForImageClassification PPLCNet
+incompatible 11 23 ForObjectDetection PPOCRV5MobileDet PPOCRV5ServerDet
+incompatible 11 23 ForTableRecognition SLANeXt SLANet
+incompatible 11 23 ForUniversalSegmentation Videomt
+incompatible 11 23 Head SLANeXtSLA SLANetSLA
+incompatible 11 23 Model CohereAsr PPOCRV5MobileDet PPOCRV5ServerDet UVDoc
+incompatible 11 23 PreTrainedModel CohereAsr PPLCNet PPLCNetV3 PPOCRV5MobileDet PPOCRV5ServerDet SLANeXt SLANet UVDoc
+incompatible 11 23 PreTrainedModel Videomt
+incompatible 13 14 Encoder GraniteSpeechPlusCTC
+incompatible 13 14 PreTrainedModel GraniteSpeechPlus
+incompatible 13 23 ForConditionalGeneration PPFormulaNet
+incompatible 13 23 FormulaNetModel PP
+incompatible 13 23 FormulaNetPreTrainedModel PP
+incompatible 13 23 FormulaNetTextModel PP
+incompatible 13 23 FormulaNetVisionModel PP
+incompatible 13 23 Model MiniCPMV4_6
+incompatible 13 23 PreTrainedModel MiniCPMV4_6
+incompatible 15 23 Backbone PPLCNetV4
+incompatible 15 23 ForObjectDetection PPOCRV6MediumDet PPOCRV6SmallDet
+incompatible 15 23 ForSequenceClassification Qwen3_5Text
+incompatible 15 23 ForTokenClassification Qwen3_5
+incompatible 15 23 Model PPOCRV6MediumDet PPOCRV6SmallDet Qwen2Audio
+incompatible 15 23 PreTrainedModel PPLCNetV4 PPOCRV6MediumDet PPOCRV6SmallDet
+incompatible 22 22 ForConditionalGeneration MiniCPMV4_7
+incompatible 22 23 ForCausalLM Inkling Qwen4Exp
+incompatible 22 23 ForConditionalGeneration Canary
+incompatible 22 23 ForDensePrediction Tipsv2Dpt
+incompatible 22 23 ForDepthEstimation Tipsv2Dpt
+incompatible 22 23 ForNormalEstimation Tipsv2Dpt
+incompatible 22 23 ForSemanticSegmentation Tipsv2Dpt
+incompatible 22 23 Model Canary EsmFold2 Inkling InklingAudio InklingText InklingVision KimiLinear MiniCPMV4_7
+incompatible 22 23 Model MiniCPMV4_7Vision Qwen4Exp Qwen4ExpText Qwen4ExpVision Radio
+incompatible 22 23 PreTrainedModel Canary EsmFold2 Inkling KimiLinear MiniCPMV4_7 MiniCPMV4_7Vision
+incompatible 22 23 PreTrainedModel NemotronH_Omni_Reasoning_V3 Qwen4Exp Radio Tipsv2Dpt

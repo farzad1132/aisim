@@ -33,8 +33,10 @@ worker's attention-DP ranks; when the artifact reads `req_*`, `slot*` or
 length-variance features, replay supplies each rank's per-request
 `extend_lengths` / `past_kv_lengths` and variances from its scheduled requests
 (see [engine replay timing](../configuration.md#engine-replay-timing)). Replay
-rejects a learned role without a forest store for the work it schedules, a rank
-hosting the vision encoder, and speculative decoding.
+rejects a learned role without a forest store for the work it schedules and a
+rank hosting the vision encoder. Of the speculative decoding schemes, replay
+prices only MTP, with an artifact trained on MTP rounds at the configured depth
+(see [MTP speculative decoding](configuration.md#mtp-speculative-decoding)).
 
 The original PR 280 design rationale, model details, evaluation method and result
 tables are in [`design.md`](design.md). Online update equations, causal selection
@@ -80,17 +82,34 @@ takes far longer to launch than a decode step takes to run, so the decode
 record carries the rest of that launch and the eager record looks short. A
 model fitted on such records learns how often each kind of step follows
 another, which changes with the workload. The SGLang
-producer reads a CUDA-event `DeviceTimer` around the forward, but it
-accumulates every *finished* interval at emission time and drops the record
-when nothing finished. With the overlap scheduler on, a step whose result
-processing does long host work (the last chunk of a request in
+producer reads a CUDA-event `DeviceTimer` around the forward. Before SGLang
+0.5.23 it accumulates every *finished* interval at emission time and drops the
+record when nothing finished. With the overlap scheduler on, a step whose
+result processing does long host work (the last chunk of a request in
 disaggregated prefill hands the KV cache to the decode worker) lets the next
 forward finish first, so that record carries two forwards and the next record
 is lost (V4.1-Flash prefill: 18% of batches missing, a 2× bimodal step time,
-22% MAPE). **Collect SGLang FPM with `--disable-overlap-schedule`**; the
-non-overlap loop emits exactly one interval per batch and the measured GPU
-time is the same quantity a production overlap deployment spends per forward.
-The same requirement holds for the SGLang simulator's own collection hook.
+22% MAPE). Speculative decoding under overlap shows the same shift in
+aggregated serving. SGLang 0.5.23
+([sgl-project/sglang#38711](https://github.com/sgl-project/sglang/pull/38711))
+times each batch result on its own, so every record holds exactly its own
+forward with overlap on.
+
+**Collect SGLang FPM with the deployment's overlap setting, on SGLang 0.5.23 or
+later.** `--disable-overlap-schedule` changes the step itself, not only its
+timing: on GLM-5.3-NVFP4 (B300, TP8, aggregated, MTP with 3 draft tokens)
+decode GPU time at equal batch and KV size is 12% higher with overlap off on
+both 0.5.20 and 0.5.23, and a model trained on overlap-off steps over-predicts
+overlap-on decode by 14%. On SGLang before 0.5.23, overlap off avoids merged
+records at the cost of that offset. The same applies to the SGLang
+simulator's own collection hook. This was checked with NEXTN speculation and
+without speculation; other speculative algorithms (for example STANDALONE)
+were not tested with FPM under overlap. Stock SGLang 0.5.23 can leave
+`seq_lens_cpu` as `None` in an overlap decode batch with STANDALONE
+speculation, and the stock FPM builder then raises and stops the scheduler. A
+smoke capture of STANDALONE is therefore only safe on a runtime with the
+upstream snapshot fix or when the engine is launched through
+`aisim_core.fpm_hooks`, whose `fill_decode_seq_lens` covers it.
 
 ### Per-request fields
 
@@ -126,7 +145,10 @@ ignored by aggregate-only consumers):
 - SGLang: `_build_scheduled_request_metrics` fills them from the schedule-time
   `batch.extend_lens` / `batch.prefix_lens` for prefill batches and from
   `batch.seq_lens_cpu` for decode batches (the per-request attributes are already
-  reset when metrics are emitted).
+  reset when metrics are emitted). Speculative decode batches use the verify width
+  `1 + k` (`spec_num_draft_tokens`) as the extend; other decode extends are `1`.
+  `_emit_forward_pass_metrics` and `_init_fpm` are wrapped for the step diagnostics;
+  `design.md` has the field table.
 
 The hook is a no-op when a producer already carries the fields, and logs and
 skips (aggregate-only FPM) when the engine internals it wraps are missing.
@@ -192,6 +214,22 @@ python -m aisim_core.sdk.fpm_learned train \
   Aggregated engines get up to four stores (`pure_decode`,
   `contains_locally_mixed`, `cross_rank_aggregated`, `pure_prefill`), selected
   by the same rule the regression fallback uses.
+- `metadata.nextn` records the MTP draft depth of the training steps; replay
+  accepts the artifact only at that depth (see
+  [MTP speculative decoding](configuration.md#mtp-speculative-decoding)). The
+  trainer reads it from the step fields `spec_num_steps` and
+  `spec_num_draft_tokens`, which must agree on one chain depth
+  (`spec_num_draft_tokens = spec_num_steps + 1`) across active steps. The
+  SGLang FPM hook extension proposed in
+  [ai-dynamo/aisim#872](https://github.com/ai-dynamo/aisim/pull/872) records
+  them; no hook in this release does. They describe the draft chain's shape,
+  which other chain-draft schemes such as EAGLE share, so they do not prove
+  the steps ran MTP: train only on captures from an MTP deployment. For
+  telemetry without these fields, declare the depth with `--nextn N`; the
+  default is 0 (no speculative decoding). The depth must be 0 to 5, the range
+  a configuration accepts. Train one artifact per depth. Per-request extend
+  lengths must match the verify width replay queries at that depth (see the
+  linked section).
 - `--join-ranks` defaults to `none`: every record is one iteration.
   `counter` keys records by `(worker_id, counter_id)` and rejects repeated
   keys, but refuses records from more than one `dp_rank` per key. Dynamo's
@@ -763,8 +801,8 @@ for identical batch shapes and 18% of prefill batches missing from the FPM
 stream, the accumulator effect described in §1. With the flag, drops are 0%
 and identical-shape step times agree to 1%.
 
-A model trained on overlap-off data still predicts overlap-on decode steps
-(the GPU forward is the same quantity): scored against the overlap-on test
+A model trained on overlap-off data predicts overlap-on decode steps with
+a near constant offset: scored against the overlap-on test
 run it gives 5.5% MAPE (5.6% median) with a p95 of 8.4%, i.e. a near
 constant offset that the online correction grid absorbs. The overlap-on
 prefill records themselves are unusable as truth because of the accumulator
@@ -912,8 +950,10 @@ pooled ten-run training time are in `design.md` §8. Artifacts are 100–450 KB 
 - Learned mode uses explicit `estimation_mode: fpm_learned` through
   `best_available(config)`. Its callers provide complete iteration telemetry;
   engine replay, engine CLI and Sweeper build it per pass from the scheduled
-  requests and never tune the model. Speculative decoding is unsupported by
-  learned mode.
+  requests and never tune the model. Of the speculative decoding schemes,
+  learned mode prices only MTP, and only with an artifact trained on MTP
+  rounds at the configured depth (`metadata.nextn`). See
+  [MTP speculative decoding](configuration.md#mtp-speculative-decoding) for the rules.
 
 - Stock Dynamo FPM v1 carries aggregates only (counts, sums, variances). The
   per-request `extend_lengths` / `past_kv_lengths` lists are an additive

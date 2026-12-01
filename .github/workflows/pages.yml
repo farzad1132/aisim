@@ -27,6 +27,7 @@ on:
       - "tests/test_pages_site.py"
       - "tests/test_e2e_accuracy_overview.py"
       - "tests/test_agentx_accuracy.py"
+      - "tests/test_agentx_metrics.py"
       - "tests/test_agentx_inputs.py"
       - "tests/test_simulation_features.py"
       - "tests/test_agentx_curves.py"
@@ -105,7 +106,7 @@ jobs:
       github.event.workflow_run.conclusion == 'failure')) &&
       github.event.workflow_run.head_repository.full_name == github.repository)))
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 90
     permissions:
       contents: read
       actions: read
@@ -152,7 +153,7 @@ jobs:
         run: python scripts/pages/build_pages_site.py --accuracy-refs --output-dir _site
       - name: Test public artifact and accuracy contracts
         run: |
-          python -m pytest -c /dev/null tests/test_pages_site.py tests/test_e2e_accuracy_overview.py tests/test_agentx_accuracy.py tests/test_agentx_inputs.py tests/test_simulation_features.py tests/test_agentx_curves.py tests/test_benchmark_features.py tests/test_e2e_accuracy_nightly.py tests/test_e2e_hf_measurements.py tests/test_e2e_accuracy_trust.py tests/fpm_accuracy tests/e2e_accuracy_source -q
+          python -m pytest -c /dev/null tests/test_pages_site.py tests/test_e2e_accuracy_overview.py tests/test_agentx_accuracy.py tests/test_agentx_metrics.py tests/test_agentx_inputs.py tests/test_simulation_features.py tests/test_agentx_curves.py tests/test_benchmark_features.py tests/test_e2e_accuracy_nightly.py tests/test_e2e_hf_measurements.py tests/test_e2e_accuracy_trust.py tests/fpm_accuracy tests/e2e_accuracy_source -q
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: "22"

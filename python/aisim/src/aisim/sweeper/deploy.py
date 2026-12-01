@@ -13,9 +13,14 @@ from ..capacity import estimate_kv_bytes_per_token, materialize_aic_num_gpu_bloc
 from ..config.common import ENGINE_MODEL_CONTROL_FIELDS, is_active_engine_model_control, omit_inactive_moe_controls
 from ..config.engine import NgramSpeculationConfig, resolve_block_size
 from .replay import BackendDeploymentSpec, EncoderPoolSpec, ForwardPassEstimatorSpec
+from .sample import sample_systems_paths
 
 # `--chunked-prefill-size` when SGLang is launched without one.
 SGLANG_DEFAULT_CHUNKED_PREFILL_SIZE = 8192
+
+
+class InfeasibleEngineSetting(ValueError):
+    """An engine setting of a candidate that its FPM profile cannot run."""
 
 
 def _role_prefix(role: str) -> str:
@@ -55,8 +60,8 @@ def _performance_model_metadata(sample: dict[str, Any], role: str, *, backend_ve
         config["fpm_parquet_path"] = sample[f"{role}_fpm_parquet_path"]
     if sample.get("speculation") is not None:
         config["speculation"] = NgramSpeculationConfig.model_validate(sample["speculation"]).cost_config()
-    if sample.get("systems_paths") is not None:
-        config["systems_paths"] = sample["systems_paths"]
+    if (paths := sample_systems_paths(sample, role)) is not None:
+        config["systems_paths"] = paths
     return {"provider": "aic", "config": config}
 
 
@@ -110,10 +115,11 @@ def _engine_args_payload(
         if sample.get("aic_nextn") or sample.get("speculation") is not None:
             raise ValueError("decode_radix_cache is incompatible with speculative decoding for SGLang decode")
         payload["sglang"] = {"disaggregation_decode_enable_radix_cache": True}
-    if sample.get("systems_paths") is not None and sample.get(f"{role}_timing_model") is not None:
+    paths = sample_systems_paths(sample, role)
+    if paths is not None and sample.get(f"{role}_timing_model") is not None:
         from .forward_pass_estimator import resolve_systems_paths
 
-        payload["systems_path"] = list(resolve_systems_paths(sample["systems_paths"]))
+        payload["systems_path"] = list(resolve_systems_paths(paths))
     if role in ("agg", "prefill") and backend == "sglang":
         # Ahead of the capacity materialization below, which deducts the tower and cache.
         payload.update(_native_vl_engine_args(sample, role))
@@ -149,9 +155,16 @@ def _engine_args_payload(
     if sample.get(f"{role}_num_gpu_blocks") is not None:
         payload["num_gpu_blocks"] = int(sample[f"{role}_num_gpu_blocks"])
         payload.pop(memory_fraction_field, None)
+    # As the compiler: vLLM keeps Gemma 4's sliding-window layers as one fixed state per request.
+    window_state = _gemma4_window_state(sample, role, payload, backend_version=backend_version)
+    if window_state is not None:
+        payload.pop(memory_fraction_field, None)
     if sample.get(f"{role}_timing_model") is not None:
         payload["timing_model"] = dict(sample[f"{role}_timing_model"])
-        if sample.get(f"{role}_num_gpu_blocks") is None:
+        if window_state is not None:
+            # Sized before the AIC capacity inputs are dropped below.
+            _size_window_state_pool(payload, sample, role, window_state, memory_fraction)
+        elif sample.get(f"{role}_num_gpu_blocks") is None:
             payload = materialize_aic_num_gpu_blocks(payload)
         for name in (
             "systems_path",
@@ -201,7 +214,20 @@ def _engine_args_payload(
             else int(configured_bytes)
         )
     transfer_geometry = sample.get("kv_transfer_bytes_per_token")
-    if role in {"prefill", "decode"} and transfer_geometry is not None:
+    # As the compiler: a window-state prefill transfers its global-layer token KV.
+    prefill_window = (
+        gemma4_window_geometry(
+            sample,
+            "prefill",
+            resolve_block_size(backend, sample["prefill_block_size"]),
+            backend_version=backend_version,
+        )
+        if role in {"prefill", "decode"} and transfer_geometry == "auto"
+        else None
+    )
+    if prefill_window is not None:
+        payload["kv_transfer_bytes_per_token"] = prefill_window["kv_bytes_per_token"]
+    elif role in {"prefill", "decode"} and transfer_geometry is not None:
         payload["kv_transfer_bytes_per_token"] = (
             estimate_kv_bytes_per_token(
                 str(sample["model_name"]),
@@ -222,7 +248,144 @@ def _engine_args_payload(
             payload["kv_transfer_bandwidth"] = float(sample["kv_transfer_bandwidth"])
         if sample.get("kv_transfer_timing_mode") is not None:
             payload["kv_transfer_timing_mode"] = sample["kv_transfer_timing_mode"]
+    if window_state is not None:
+        # Host offload's all-layer estimate above does not describe this pool.
+        payload["kv_cache_bytes_per_token"] = window_state["kv_bytes_per_token"]
+        if "num_gpu_blocks" not in payload:
+            # The canonical timing config, which the budget probe needs, is complete only now.
+            _size_window_state_pool(payload, sample, role, window_state, memory_fraction)
     return payload
+
+
+def gemma4_window_geometry(
+    sample: dict[str, Any],
+    role: str,
+    block_size: int,
+    *,
+    backend_version: str | None,
+    model: str | None = None,
+    fpm_profile: Any = None,
+    systems_paths: list[str] | tuple[str, ...] | None = None,
+) -> dict[str, Any] | None:
+    """Gemma 4's window-state sizing for a candidate role, or ``None`` when it keeps the uniform pool.
+
+    The activation and precision rules are the compiler's (``state_size``); this adapts sample keys.
+    The forward-pass estimator takes its ``kv_block_size`` from here too, so the timing identity
+    and the engine pool agree, as they do in the compiler.
+    """
+    from aisim_core.sdk.memory import estimate_state_cache
+
+    from ..state_size import state_kv_quant_mode, window_state_applies
+
+    model = model or str(sample["model_name"])
+    fpm_profile = fpm_profile if fpm_profile is not None else sample.get("fpm_profile")
+    # Decode resumes from the transferred state, so both P/D roles take the window state or neither does.
+    roles = [role, *([peer] if (peer := {"prefill": "decode", "decode": "prefill"}.get(role)) else [])]
+    deployments: list[Any] = []
+
+    def select() -> list[Any]:
+        deployments.extend(
+            _profile_deployment(sample, name, backend_version, model=model, fpm_profile=fpm_profile) for name in roles
+        )
+        return deployments
+
+    if not window_state_applies(model, str(sample["backend"]), select if fpm_profile is not None else None):
+        return None
+    deployment = deployments[0] if deployments else None
+    prefix = _role_prefix(role)
+    state = estimate_state_cache(
+        model,
+        backend="vllm",
+        # An unset or aliased version resolves on the role's hardware where the config needs a release.
+        backend_version=backend_version,
+        system=_role_hardware_sku(sample, role),
+        systems_paths=systems_paths,
+        tp_size=int(sample[f"{prefix}tp"]),
+        pp_size=int(sample[f"{prefix}pp"]),
+        block_size=int(block_size),
+        kvcache_quant_mode=state_kv_quant_mode(sample.get("kvcache_quant_mode") or None, deployment),
+    )
+    return {**state, "runtime_memory": deployment.resources.runtime_memory if deployment is not None else None}
+
+
+def _gemma4_window_state(
+    sample: dict[str, Any], role: str, payload: dict[str, Any], *, backend_version: str
+) -> dict[str, Any] | None:
+    """Resolve Gemma 4's window state into ``payload``, as ``compiler._resolve_state_cache`` does."""
+    from ..state_size import reject_gemma4_window_conflicts
+
+    state = gemma4_window_geometry(sample, role, int(payload["block_size"]), backend_version=backend_version)
+    if state is None:
+        return None
+    host_offload = sample.get(f"{role}_native_host_offload")
+    reject_gemma4_window_conflicts(
+        g3_offload=False,
+        kvcr=False,
+        host_connector=host_offload.get("connector", "offloading_v0_24") if host_offload is not None else None,
+        speculative=sample.get("speculation") is not None or bool(sample.get("aic_nextn")),
+        explicit_bytes_per_token=sample.get(f"{role}_kv_bytes_per_token", "auto") not in (None, "auto"),
+        switchable=False,
+    )
+    payload.update(
+        block_size=state["block_size"],
+        kv_cache_bytes_per_token=state["kv_bytes_per_token"],
+        state_cache={"bytes_per_request": state["bytes_per_request"], "sliding_window": {"lookahead_tokens": 0}},
+    )
+    return state
+
+
+def _size_window_state_pool(
+    payload: dict[str, Any], sample: dict[str, Any], role: str, state: dict[str, Any], memory_fraction: float
+) -> None:
+    """Size the window-state pool as the compiler does.
+
+    The profile's recorded pool comes first, then ``state_size.unprofiled_state_pool_blocks``.
+    """
+    from ..config.engine import check_recorded_state_pool
+    from ..state_size import unprofiled_state_pool_blocks
+
+    if sample.get(f"{role}_num_gpu_blocks") is not None:
+        return
+    block_bytes = int(state["block_size"]) * int(state["kv_bytes_per_token"])
+    runtime = state["runtime_memory"]
+    if runtime is not None:
+        prefix = _role_prefix(role)
+        check_recorded_state_pool(
+            runtime,
+            context_parallel=(sample.get(f"{prefix}cp") or 1) != 1 or (sample.get(f"{prefix}dcp") or 1) != 1,
+            cuda_graph_reserved_bytes=0,
+            memory_fraction=float(memory_fraction),
+            context_length=sample.get(f"{role}_context_length") or sample.get("context_length"),
+        )
+        payload["num_gpu_blocks"] = runtime.kv_cache_bytes // block_bytes
+    else:
+        payload["num_gpu_blocks"] = unprofiled_state_pool_blocks(
+            payload,
+            backend="vllm",
+            memory_fraction=float(memory_fraction),
+            cuda_graph_reserved_bytes=0,
+            block_bytes=block_bytes,
+        )
+    # Derived from memory, so the runner must not treat it as a user-fixed capacity.
+    payload["num_gpu_blocks_is_explicit"] = False
+
+
+def _profile_deployment(sample: dict[str, Any], role: str, backend_version: str | None, *, model: str, fpm_profile):
+    from aisim_core.sdk.fpm_profile import load_fpm_profile
+
+    prefix = _role_prefix(role)
+    return load_fpm_profile(fpm_profile).select(
+        model=model,
+        system=_role_hardware_sku(sample, role),
+        backend=str(sample["backend"]),
+        backend_version=backend_version,
+        worker_type="aggregated" if role == "agg" else role,
+        tp_size=int(sample[f"{prefix}tp"]),
+        pp_size=int(sample[f"{prefix}pp"]),
+        attention_dp_size=int(sample[f"{prefix}attention_dp"]),
+        moe_tp_size=int(sample[f"{prefix}moe_tp"]),
+        moe_ep_size=int(sample[f"{prefix}moe_ep"]),
+    )
 
 
 def _add_grouped_prefix_caching(payload: dict[str, Any], sample: dict[str, Any], *, backend_version: str) -> None:
@@ -249,14 +412,17 @@ def _add_grouped_prefix_caching(payload: dict[str, Any], sample: dict[str, Any],
     if deployment.resources.cache_layout != "grouped":
         return
     # The search gate checks the largest budget of the domain. Each candidate is checked with its own, before replay.
-    payload["prefix_match_unit"] = grouped_prefix_caching_requirements(
-        deployment,
-        backend_version=backend_version,
-        architecture=profile.architecture,
-        prefix_match_unit=None,
-        max_batched_tokens=int(sample["agg_max_num_batched_tokens"]),
-        field="agg_enable_prefix_caching",
-    )
+    try:
+        payload["prefix_match_unit"] = grouped_prefix_caching_requirements(
+            deployment,
+            backend_version=backend_version,
+            architecture=profile.architecture,
+            prefix_match_unit=None,
+            max_batched_tokens=int(sample["agg_max_num_batched_tokens"]),
+            field="agg_enable_prefix_caching",
+        )
+    except ValueError as exc:
+        raise InfeasibleEngineSetting(str(exc)) from exc
     payload["vllm_version"] = deployment.backend_version
     # vLLM always sizes its pool with a model length, and the Rust gate refuses a rank without one.
     payload.setdefault("max_model_len", profile.context_length)
@@ -264,7 +430,12 @@ def _add_grouped_prefix_caching(payload: dict[str, Any], sample: dict[str, Any],
 
 def _profile_kv_args(sample: dict[str, Any], role: str, backend_version: str) -> dict[str, Any]:
     if sample.get("fpm_profile") is None:
-        return {}
+        return {
+            "backend": sample["backend"],
+            "backend_version": backend_version,
+            "system": _role_hardware_sku(sample, role),
+            "systems_paths": sample_systems_paths(sample, role),
+        }
     prefix = _role_prefix(role)
     return {
         "fpm_profile": sample["fpm_profile"],
@@ -433,6 +604,10 @@ def _build_afd_roles_deployment(sample, backend_version, estimators, encoder):
         transfer = estimate_kv_bytes_per_token(
             sample["model_name"],
             tp_size=topology["a_tp_size"],
+            backend=sample["backend"],
+            backend_version=backend_version,
+            system=topology.get("a_system") or _role_hardware_sku(sample, "prefill"),
+            systems_paths=sample_systems_paths(sample, "prefill"),
             pp_size=1,
             moe_tp_size=1,
             moe_ep_size=1,  # Per-request A-replica geometry, not the F-pool width.

@@ -415,7 +415,8 @@ workers and HBM-only KV cache, including
 [speculative decoding](engine/speculation.md) with explicit acceptance
 assumptions; ngram requires vLLM. vLLM additionally
 supports [G2 host offload](engine/kv-cache.md#agentic-g2) with static workers
-of any count and `attention_data`. Speculation with G2 is limited to canonical
+of any count and `attention_data`, and an aggregated SGLang worker supports
+[HiCache](engine/kv-cache.md#sglang-hicache). Speculation with G2 is limited to canonical
 MTP with prefix caching, and to MTP on a
 [hybrid G2](engine/kv-cache.md#hybrid-g2) with `engine.speculation.disable_eagle_block_drop`.
 TensorRT-LLM, G3 offload and online

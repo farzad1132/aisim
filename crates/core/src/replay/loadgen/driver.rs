@@ -22,7 +22,8 @@ use super::phase::{
     AgenticPhaseEvidence, AgenticPreparation, AgenticPreparationTransition, AgenticWarmupPolicy,
 };
 use super::profile::{
-    AgenticIdleShift, AgenticProfileOptions, AgenticProfileReport, AgenticProfileState,
+    AgenticIdleScan, AgenticIdleShift, AgenticProfileOptions, AgenticProfileReport,
+    AgenticProfileState,
 };
 use super::trace::{
     extend_validated_trace_tokens, synthesize_validated_trace_tokens,
@@ -168,6 +169,9 @@ struct AgenticState {
     // profile has replaced every finished lane play. While it is clear no
     // active profile play is client-finished, so lane scans can be skipped.
     finished_unscanned: bool,
+    // The same for live warmup, which replaces a finished play only on a lane
+    // with quota: while it is clear no lane with quota has a finished play.
+    warmup_finished_unscanned: bool,
     lanes: Vec<AgenticLaneState>,
     // Finite lane replay draws from one source-ordered queue whenever a slot
     // becomes free. Slot assignment must follow admission, not source modulo.
@@ -824,6 +828,7 @@ impl AgenticState {
     fn mark_client_finished(&mut self, play_index: usize) {
         self.plays[play_index].client_finished = true;
         self.finished_unscanned = true;
+        self.warmup_finished_unscanned = true;
     }
 
     fn finish_play_if_quiescent(&mut self, play_index: usize, now_ms: f64) {
@@ -1001,6 +1006,7 @@ impl WorkloadDriver {
             replacements_at_ms: (None, 0),
             tree_idle_since_ms: vec![None; play_count],
             global_idle_since_ms: None,
+            idle_scan: None,
             issued_requests: 0,
             successful_responses: 0,
             canceled_requests: 0,
@@ -1142,6 +1148,11 @@ impl WorkloadDriver {
                 profile.global_idle_since_ms,
             )
         };
+        // No tree is at its cap until the earliest idle stamp is, so the lanes
+        // are skipped until then.
+        let earliest_idle = self.agentic_idle_scan().earliest_idle_ms;
+        let tree_due = earliest_idle.is_some_and(|idle| now_ms >= idle + tree_cap);
+        let lanes = if tree_due { lanes } else { 0 };
         for lane in 0..lanes {
             let profile = self.agentic_profile.as_ref().unwrap();
             let play = profile.active_plays[lane];
@@ -1323,6 +1334,7 @@ impl WorkloadDriver {
         profile.replacements_at_ms = (Some(now_ms), replacements);
         profile.active_plays[lane] = play_index;
         profile.tree_idle_since_ms.push(Some(now_ms));
+        profile.idle_scan = None;
     }
 
     fn shift_agentic_timers(&mut self, only_play: Option<usize>, now_ms: f64) -> bool {
@@ -1431,13 +1443,28 @@ impl WorkloadDriver {
         })
     }
 
-    fn agentic_profile_next_control_ms(&self) -> Option<f64> {
+    fn agentic_profile_next_control_ms(&mut self) -> Option<f64> {
         let profile = self.agentic_profile.as_ref()?;
         if self.live_warmup_active() {
             let SchedulingPolicy::Agentic(state) = &self.policy else {
                 return None;
             };
             let preparation = self.agentic_preparation.as_ref()?;
+            // Every finished play on a lane with quota is replaced before the
+            // flag is cleared, and a lane never regains quota.
+            debug_assert!(
+                state.warmup_finished_unscanned
+                    || profile
+                        .active_plays
+                        .iter()
+                        .enumerate()
+                        .all(|(lane, &play)| {
+                            !preparation.lane_has_budget(lane) || !state.plays[play].client_finished
+                        })
+            );
+            if !state.warmup_finished_unscanned {
+                return None;
+            }
             return profile
                 .active_plays
                 .iter()
@@ -1477,37 +1504,64 @@ impl WorkloadDriver {
             return Some(finished_ms.max(profile.last_advanced_ms));
         }
         // A pending timer contributes only its play's tree-idle deadline and the
-        // global one, so each play is checked once, not request by request.
+        // global one. A deadline never decreases as its idle stamp grows, so
+        // the earliest stamp among the plays with a timer gives the earliest
+        // tree deadline.
+        let scan = self.agentic_idle_scan();
+        let profile = self.agentic_profile.as_ref().unwrap();
         let idle_deadline = |since: Option<f64>, cap_seconds: f64| {
             since.map(|idle| (idle + cap_seconds * 1000.0).max(profile.last_advanced_ms))
         };
-        let pending = |play: usize| {
-            let pending = state.ready_nodes[play] > 0;
-            debug_assert_eq!(
-                pending,
-                state.plays[play]
-                    .nodes
-                    .iter()
-                    .any(|&index| self.sessions[index].next_ready_at_ms.is_some()),
-                "ready-node count must match the play's scheduled timers"
-            );
-            pending
-        };
+        let tree = idle_deadline(
+            scan.earliest_pending_idle_ms,
+            profile.options.tree_idle_cap_seconds,
+        );
         let global = idle_deadline(
-            profile.global_idle_since_ms,
+            profile.global_idle_since_ms.filter(|_| scan.any_pending),
             profile.options.global_idle_cap_seconds,
         );
-        let mut next = cutoff;
-        for &play in &profile.active_plays {
-            let tree = idle_deadline(
-                profile.tree_idle_since_ms[play],
-                profile.options.tree_idle_cap_seconds,
-            );
-            if (tree.is_some() || global.is_some()) && pending(play) {
-                next = [tree, global].into_iter().flatten().fold(next, f64::min);
+        Some([tree, global].into_iter().flatten().fold(cutoff, f64::min))
+    }
+
+    // One pass over the active plays for both idle guards. Its inputs (the
+    // active plays, their idle stamps and their ready-node counts) change only
+    // on a dispatch, a terminal or a replacement, and each clears the cached
+    // scan. Nothing reads it before the profile opens or after the cutoff.
+    fn agentic_idle_scan(&mut self) -> AgenticIdleScan {
+        let SchedulingPolicy::Agentic(state) = &self.policy else {
+            unreachable!()
+        };
+        let sessions = &self.sessions;
+        let profile = self.agentic_profile.as_mut().unwrap();
+        let scan = || {
+            let earlier = |seen: Option<f64>, idle: Option<f64>| {
+                [seen, idle].into_iter().flatten().reduce(f64::min)
+            };
+            let mut scan = AgenticIdleScan::default();
+            for &play in &profile.active_plays {
+                let idle = profile.tree_idle_since_ms[play];
+                let pending = state.ready_nodes[play] > 0;
+                debug_assert_eq!(
+                    pending,
+                    state.plays[play]
+                        .nodes
+                        .iter()
+                        .any(|&index| sessions[index].next_ready_at_ms.is_some()),
+                    "ready-node count must match the play's scheduled timers"
+                );
+                scan.earliest_idle_ms = earlier(scan.earliest_idle_ms, idle);
+                if pending {
+                    scan.earliest_pending_idle_ms = earlier(scan.earliest_pending_idle_ms, idle);
+                    scan.any_pending = true;
+                }
             }
-        }
-        Some(next)
+            scan
+        };
+        debug_assert!(
+            profile.idle_scan.is_none_or(|cached| cached == scan()),
+            "cached idle scan must match the active plays"
+        );
+        *profile.idle_scan.get_or_insert_with(scan)
     }
 
     /// Warm full snapshot prefixes without advancing the saved request graph.
@@ -1607,7 +1661,14 @@ impl WorkloadDriver {
         if !now_ms.is_finite() || now_ms < profile.last_advanced_ms {
             bail!("live warmup clock must be finite and nondecreasing");
         }
-        let active = profile.active_plays.clone();
+        let SchedulingPolicy::Agentic(state) = &self.policy else {
+            unreachable!()
+        };
+        let active = if state.warmup_finished_unscanned {
+            profile.active_plays.clone()
+        } else {
+            Vec::new()
+        };
         let mut changed = false;
         for (lane, play) in active.into_iter().enumerate() {
             let SchedulingPolicy::Agentic(state) = &self.policy else {
@@ -1623,6 +1684,10 @@ impl WorkloadDriver {
                 changed = true;
             }
         }
+        let SchedulingPolicy::Agentic(state) = &mut self.policy else {
+            unreachable!()
+        };
+        state.warmup_finished_unscanned = false;
         self.agentic_profile.as_mut().unwrap().last_advanced_ms = now_ms;
         Ok(changed)
     }
@@ -2178,6 +2243,7 @@ impl WorkloadDriver {
             ready_nodes: vec![0; agentic_plays.len()],
             plays: agentic_plays,
             finished_unscanned: false,
+            warmup_finished_unscanned: false,
             lanes: Vec::new(),
             next_pending_play: 0,
             lifecycle: Vec::new(),
@@ -2527,6 +2593,7 @@ impl WorkloadDriver {
             ready_nodes: vec![0; plays.len()],
             plays,
             finished_unscanned: false,
+            warmup_finished_unscanned: false,
             lanes,
             next_pending_play,
             lifecycle: Vec::new(),
@@ -2875,7 +2942,6 @@ impl WorkloadDriver {
         }
 
         let mut emitted = Vec::new();
-        let mut quota_deferred = Vec::new();
         while emitted.len() < effective_limit {
             let Some(ready_session) = self.ready_sessions.pop() else {
                 break;
@@ -2899,7 +2965,9 @@ impl WorkloadDriver {
                     .unwrap()
                     .lane_has_budget(lane)
                 {
-                    quota_deferred.push(ready_session);
+                    // A lane's quota never returns during live warmup, and the
+                    // profile handoff rebuilds this heap from the node states,
+                    // so a quota-paused entry is dropped.
                     continue;
                 }
                 Some(lane)
@@ -3111,6 +3179,7 @@ impl WorkloadDriver {
                     profile.first_request_ms.get_or_insert(now_ms);
                     profile.global_idle_since_ms = None;
                     profile.tree_idle_since_ms[state.node_to_play[session_index]] = None;
+                    profile.idle_scan = None;
                 }
                 state.release_dispatch_dependents(
                     &mut self.sessions,
@@ -3120,7 +3189,6 @@ impl WorkloadDriver {
                 );
             }
         }
-        self.ready_sessions.extend(quota_deferred);
         emitted
     }
 
@@ -3574,6 +3642,11 @@ impl WorkloadDriver {
                     now_ms,
                     resolution.outcome,
                 );
+                // A terminal changes ready-node counts here and the play's
+                // idle stamp in the caller.
+                if let Some(profile) = &mut self.agentic_profile {
+                    profile.idle_scan = None;
+                }
             }
         }
     }

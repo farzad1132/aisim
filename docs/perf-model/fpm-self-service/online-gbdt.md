@@ -281,7 +281,7 @@ environment. It also needs the Gym dataset dependency, which is separate from
 the learned-model extra:
 
 ```bash
-uv pip install 'huggingface-hub==1.32.0'
+uv pip install 'huggingface-hub==2.4.0'
 ```
 
 The following exports a registered artifact. Replace the uppercase values with

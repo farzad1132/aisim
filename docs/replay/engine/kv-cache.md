@@ -47,18 +47,19 @@ All paths below are under `engine.workers.<role>.kv_cache`.
 | `block_size` | vLLM `64`, SGLang `1`, TensorRT-LLM `32` | Searchable; fixed by default | Tokens per block. vLLM and TensorRT-LLM require at least 2. |
 | `prefix_caching` | `true` | fixed | Keep completed prompt blocks for reuse by later requests. A grouped FPM cache can turn it on only under the conditions of [grouped caches](#other-cache-modes). |
 | `swa_prefix_tails` | `auto` | fixed | SGLang only. Sequence tails per attention-DP rank that keep their DeepSeek-V4 sliding-window KV; `null` turns it off. `auto` uses four per running request for a DeepSeek-V4 checkpoint and is off for other models. See [DeepSeek-V4 SWA prefix reuse](#deepseek-v4-swa-prefix-reuse). |
+| `sliding_window_state` | `auto` | Rejected | vLLM Gemma 4 only. `auto` models the sliding-window layers as one fixed state per request when `state_cache` is unset; `null` keeps the uniform pool; in disaggregated mode, `null` on either role keeps both roles uniform. `recommend` always resolves it as `auto`. An authored `state_cache` wins. See [Gemma 4 on vLLM](#gemma-4-on-vllm). |
 | `decode_radix_cache` | `false` | fixed | SGLang `decode` only. Enables the decode worker's radix cache (`--disaggregation-decode-enable-radix-cache`); requires `prefix_caching: true` and no speculative decoding. See [SGLang decode radix cache](#sglang-decode-radix-cache). |
-| `bytes_per_token` | `auto` | fixed | KV bytes per token on one TP shard. `auto` derives it from the model, KV precision and this role's parallelism. |
+| `bytes_per_token` | `auto` | fixed | KV bytes per token on one TP shard. `auto` derives it from the model, KV precision and this role's parallelism. For a worker with `host_offload` or `hicache`, and without an FPM profile and without `state_cache`, it reads the model's `config.json` and fails for a config that the [naive estimate](../../perf-model/memory.md#kv-cache-capacity-reservation) refuses. |
 | `capacity.type` | `default` | fixed | `default` sizes G1 from GPU memory; `fixed` uses `blocks` or `bytes`. |
 | `capacity.memory_fraction` | vLLM/TensorRT-LLM `0.9`, SGLang `0.88` | Searchable; fixed by default | In `(0, 1]`. `default` capacity only. Same meaning as vLLM `gpu_memory_utilization`, SGLang `mem_fraction_static`, TensorRT-LLM `free_gpu_memory_fraction`. |
 | `capacity.cuda_graph_reserved_bytes` | `0` | predict only | Bytes held back from G1 for CUDA graphs. `default` capacity only. |
 | `capacity.blocks` | Unset | fixed | G1 blocks per attention-DP rank. `fixed` capacity only. |
-| `capacity.bytes` | Unset | predict only | G1 bytes per attention-DP rank, instead of `blocks`. Requires explicit `block_size` and numeric `bytes_per_token`, unless `state_cache: {}` infers them. |
+| `capacity.bytes` | Unset | predict only | G1 bytes per attention-DP rank, instead of `blocks`. Requires explicit `block_size` and numeric `bytes_per_token`, unless `state_cache: {}` or Gemma 4's [automatic state cache](#gemma-4-on-vllm) infers them. |
 | `host_offload` | Unset (off) | fixed | G2 block; see [host offload](#host-offload-g2). |
 | `hicache` | Unset (off) | Rejected | SGLang host KV cache for aggregated prediction; see [SGLang HiCache](#sglang-hicache). |
 | `g3_offload` | Unset (off) | Rejected | G3 block; see [G3 offload](#g3-offload). |
 | `kvcr` | Unset (off) | Rejected | KVCR block; see [KVCR peer fetch](#kvcr-peer-fetch). |
-| `state_cache` | Unset (off) | Rejected | Recurrent-state block; see [state cache](#state-cache). |
+| `state_cache` | Unset (off); automatic for Gemma 4 on vLLM | Rejected | Recurrent-state block; see [state cache](#state-cache). Unless `sliding_window_state` is `null` on any role (P/D roles share the decision), Gemma 4 vLLM workers, including `recommend` candidates, get a sliding-window state when it is unset; see [Gemma 4 on vLLM](#gemma-4-on-vllm). |
 | `prefix_match_unit` | Unset | Rejected | Prefix-matching granularity with `state_cache`. For a grouped FPM cache with prefix caching, it is the profile's `hash_block_size_tokens`: unset uses it, and a set value must equal it. See [grouped caches](#other-cache-modes). |
 
 The block-size defaults above are simulation defaults. When a Sweeper candidate's
@@ -528,9 +529,9 @@ is rejected with SGLang, TensorRT-LLM, ngram speculation, Belady eviction
 and a [grouped FPM cache](#other-cache-modes).
 
 Canonical `engine.speculation.kind: mtp` can combine with G2 on aggregated and
-disaggregated vLLM workers, with any `attention_data`, prefix caching and no
-G3. An aggregated worker needs `scope: dp_rank_local`; prefill and decode
-workers take either scope. Use explicit fixed KV capacity and default timing.
+disaggregated vLLM workers, with any `attention_data`, either
+[scope](#g2-scope), prefix caching and no G3. Use explicit fixed KV capacity
+and default timing.
 Scheduling is synchronous. Separate draft models and grouped caches are
 unsupported. See
 [speculation](speculation.md#registered-schemes) for the complete composition.
@@ -560,13 +561,24 @@ drafter KV group loads a connector hit without its last block; with
 non-speculative rules. Accepted drafts that take a G1 block a store still
 reads make the forward that writes it wait for that copy, and so does
 preempting a request whose store is in flight; a store prepared in that same
-pass delays the rank's next pass. A preempted request resumes once G1 has room
-for its tokens, its state and its next token; a shared pool, and a rank that
+pass delays the rank's next pass. A preempted request that resumes without a
+G2 load does so once G1 has room for its tokens, its state and its next token;
+one that a load restores is admitted once its restored blocks fit. A shared
+pool, and a rank that
 offloads state checkpoints, keep the G1 blocks they copy until each copy
-completes, so their stores can delay that. The capacity guard above does not
-cover these workers: when G1 holds fewer than about two requests, a replay can
-end with a stall error or not terminate, with or without G2. Size G1 for
-several concurrent requests.
+completes, so their stores can delay that.
+
+A waiting request that holds no G1 does not keep one that does from running: a
+handoff whose KV arrived goes first, and a request that must wait for room
+yields to those whose G2 load has landed. vLLM schedules the requests that hold
+KV first (`kv_holding_waiting`, from v0.31.0). A small G1 therefore cannot
+leave the blocks a waiter needs with a request queued behind it. A request
+that G1 cannot hold even alone is rejected, see
+[context limits](workers.md#context-limits). One case remains when G1 holds
+barely one request, with MTP and G2 on prefill and decode workers: a load can
+take the block another request's next token needs, and the two requests then
+preempt each other in turn without completing. Size G1 for several concurrent
+requests.
 
 For shared pools, the report's `g2_domains` gives capacity and resident blocks.
 Workers that publish KV events report G2 changes with `"tier": "host_pinned"`;
@@ -886,7 +898,7 @@ This gives eight 1024-byte blocks. Each request's state takes two blocks
 | `state_cache.mamba_cache_dtype` | `auto` | Kimi K3 only. `auto` (model dtype), `float16` or `float32`. Used when bytes are inferred. |
 | `state_cache.indexer_cache_dtype` | `auto` | DeepSeek V4 only. `auto` (vLLM's FP8), `fp8` or `mxfp4`; vLLM supports `mxfp4` only on Blackwell datacenter GPUs. Used when bytes are inferred. |
 | `state_cache.retention_interval` | Unset (every block boundary) | DeepSeek V4 with inferred bytes only. vLLM's `VLLM_PREFIX_CACHE_RETENTION_INTERVAL`: `0` or a multiple of the resolved `block_size`. DeepSeek V4 rejects `prefix_match_unit`. |
-| `state_cache.sliding_window_lookahead_tokens` | Inferred (DeepSeek V4: 64) | Tokens past the full-attention hit that the MTP layer's sliding-window group reads; sizing fills it. Set it only with explicit `bytes_per_request`, to replay a state resolved earlier. |
+| `state_cache.sliding_window_lookahead_tokens` | Inferred (DeepSeek V4: 64; Gemma 4: 0) | Tokens past the full-attention hit that the MTP layer's sliding-window group reads; sizing fills it. Set it only with explicit `bytes_per_request`, to replay a state resolved earlier. |
 | `prefix_match_unit` | Unset (`block_size`) | Positive divisor of `block_size`. Lets prefixes match at a finer granularity than the physical block. |
 
 `state_cache: {}` infers Kimi K3 geometry from the model. `block_size` is then
@@ -902,11 +914,14 @@ state = estimate_state_cache("moonshotai/Kimi-K3", tp_size=8, kvcache_quant_mode
 
 For DeepSeek V4, `state_cache: {}` follows vLLM's allocation. vLLM stores
 `fp8_ds_mla` KV and gives every cache group the same pool row, as wide as the
-widest group. A request holds one row per 256 tokens of compressed KV and
+widest group. Replay models one row per 256 tokens of compressed KV and
 indexer keys (`block_size` 256, `bytes_per_token` one row per 256 tokens), plus
 a 26-row state for its sliding-window groups (SWA KV and compressor states). For
 DeepSeek-V4-Flash, 1,002,240-byte rows give 3915 bytes per token and a
-26,058,240-byte state on every TP rank.
+26,058,240-byte state on every TP rank. The SDK can derive the marginal byte
+rate from the checkpoint. Its config-only capacity estimate requires runtime
+group allocations to account for live sliding-window and prefill pages and the
+pool-wide null row. [KV-cache capacity reservation](../../perf-model/memory.md#kv-cache-capacity-reservation)
 Leave `block_size` and `bytes_per_token` unset. Speculative decoding (`nextn`
 or `speculation`) widens each sliding window by the draft tokens, so one draft
 token gives 30 rows. These are modeling assumptions: 26 rows is vLLM's decode
@@ -934,6 +949,73 @@ replay copies the state, so a full pool with nothing to evict skips the
 boundary. This model needs inferred geometry: with `bytes_per_request` set,
 DeepSeek V4 falls back to one recurrent-style checkpoint per request.
 
+<a id="gemma-4-on-vllm"></a>
+
+Gemma 4 on vLLM gets a sliding-window state automatically; leave `state_cache`
+unset and `sliding_window_state` at `auto`. Set `sliding_window_state: null` to
+model the uniform pool instead; in disaggregated mode, `null` on either role
+keeps both roles uniform. The compiler and `recommend` resolve the state from
+the same rules, as `swa_prefix_tails` resolves DeepSeek-V4's SWA reuse. Rust
+replay consumes only the resolved geometry, so a native engine configuration
+that omits `state_cache` uses the uniform pool. One that sets `state_cache` must
+also set `block_size`, `kv_cache_bytes_per_token` and `num_gpu_blocks`; Rust
+rejects it if any is missing, instead of falling back to the uniform pool. vLLM keeps only the last `sliding_window` tokens (1,024) of the sliding
+layers. It unifies every layer's page size by growing the block of the smaller
+pages, then splits the layers into equal groups: for Gemma-4-26B-A4B, one global
+group and five sliding groups of five layers each. Token KV then covers the
+global group only, and each request holds a fixed state of
+`cdiv(1024, 64) + 1 = 17` blocks per sliding group, 85 in all. At TP2 with BF16
+KV, the 64-token request block grows to 128 tokens of 10,240 bytes per token,
+and the state takes 111,411,200 bytes per rank. Prefix hits resume at block
+boundaries that keep a window snapshot, as with DeepSeek V4; Gemma 4 has no
+in-checkpoint MTP layer, so its `sliding_window_lookahead_tokens` is 0. A fixed
+`capacity.blocks` counts these resolved blocks (128 tokens of global-layer KV at
+TP2), not 64-token blocks of every layer, and each request also takes its state
+from the same pool. Each window snapshot replay keeps for a prefix hit is a
+full state copy (85 blocks at TP2), where vLLM shares window blocks between
+neighbouring boundaries, so a small pool can drop hits vLLM would keep. KV
+precision follows the usual order: an explicit
+`kvcache_quant_mode`, then the FPM profile's `kv_cache_dtype`, then the
+checkpoint, so an FP8-KV checkpoint such as Gemma-4-26B-A4B-NVFP4 sizes in FP8
+as vLLM's `--kv-cache-dtype auto` does. An explicit precision that contradicts
+the profile is rejected. A worker with a grouped `engine.fpm_profile`, or with a
+profile that records no `runtime_memory`, keeps its existing capacity path.
+Sizing from a linear profile's recorded `runtime_memory` is tested at compile
+time only: no Gemma 4 FPM profile with timing data exists, and a profile
+requires default timing, so that path has not run end to end. In
+disaggregated mode, decode resumes from the transferred state, so prefill and
+decode take the window state together: if either role keeps its existing path,
+both do.
+
+The full window is charged even to a request shorter than it, so below about
+1,024 tokens replay reserves more than vLLM, which holds only `cdiv(L, 64)`
+blocks per sliding group. Each feature below would resume a prefix hit without
+its window snapshot, so a Gemma 4 vLLM worker rejects it unless
+`sliding_window_state` is `null`:
+
+- `g3_offload`: replay models G3 only behind vLLM 0.24's connector, which
+  stores no window state.
+- `kvcr`: a peer fetch carries no window snapshot.
+- `host_offload.connector: simple_cpu_v0_32`: replay does not model how that
+  connector stores sliding-window groups; use `offloading_v0_32`.
+- Speculative decoding and an explicit `bytes_per_token`: sizing does not model
+  draft tokens in the window, and token bytes follow vLLM's cache groups.
+
+`recommend` sizes Gemma 4 vLLM candidates the same way, so a saved candidate and
+`predict` agree. A role timed by a
+[state snapshot](../../perf-model/configuration.md#recommending-with-a-calibrated-snapshot)
+is rejected at TP1 and TP2, where the pool's global block differs from vLLM's
+requested block (64 becomes 128) and the snapshot's single `kv_block_size`
+does not record which of the two it is; at TP4 and above the blocks are equal
+and the snapshot is accepted. See
+[snapshot block sizes](../../perf-model/configuration.md#recommending-with-a-calibrated-snapshot).
+
+DeepSeek V4 and Kimi K3 still have this bug. Their state cache is opt-in
+(`state_cache: {}`), so a worker without it, and every `recommend` candidate
+(which rejects `state_cache`), uses the uniform pool. That pool charges every
+token at one rate and reserves no fixed per-request state, so it misstates
+capacity the way it did for Gemma 4 before this change.
+
 Kimi K3's recurrent state resumes only from a stored snapshot, so it does not
 land on every matching token. With `block_size: 1536` and `prefix_match_unit: 128`, a cold
 24,300-token prompt keeps snapshots at 23,040 and 24,192 tokens. A later request
@@ -942,6 +1024,19 @@ with one difference: when a prompt ends on a block boundary, replay also keeps
 the state one block earlier (two under the EAGLE block drop), so an identical
 resend resumes there. vLLM keeps a state there only if a prefill chunk ended
 there.
+
+Without an `engine.fpm_profile`, Gemma 4's automatic state cache with default
+capacity takes the analytical KV budget that other workers use (memory fraction minus weights,
+activations and overheads), in whole blocks of the resolved geometry:
+`budget // (block_size * bytes_per_token)`. A role timed by a fitted state
+snapshot that records `deployment_limits.max_kv_tokens` takes
+`max_kv_tokens // block_size` blocks of the resolved geometry instead, the same
+count `recommend` pins for that snapshot. An unknown deployment has no
+analytical budget, so its recorded capacity is the only one available. This
+assumes `max_kv_tokens` counts tokens of the deployment's shared block pool
+(`num_gpu_blocks * block_size`). No Gemma 4 snapshot recorded from a vLLM
+deployment has confirmed it; a producer that records another count, such as
+tokens per layer group, would need a different conversion.
 
 ### State pool from recorded runtime memory
 
@@ -1057,7 +1152,8 @@ EAGLE block drop.
 This explicit mode models full-state scratch storage, not ReplaySSM or
 RecoverSSM rings or temporary records.
 
-Rejected: `recommend`, G3 offload, G2 for a recurrent state except as a
+Rejected: `recommend` with an authored `state_cache` (Gemma 4's
+[automatic state cache](#gemma-4-on-vllm) is the exception), G3 offload, G2 for a recurrent state except as a
 [hybrid G2](#hybrid-g2), G2 for a sliding-window state with `kvcr` or a
 `host_offload.connector` other than `offloading_v0_24`, and speculative
 sub-block matching without an explicit full-state scratch count.
@@ -1112,9 +1208,16 @@ sub-block matching without an explicit full-state scratch count.
   probe with the label `0.33.0` sets `prefix_caching: true` when the profile
   meets the conditions above, also when `onboard init --fpm-profile` reuses
   the profile. Under another label the plan sets `prefix_caching: false`.
-  When the probe ran with prefix caching and the version of the evidence has
-  no grouped rules or differs from the label, these commands print a note
-  that names that version and, when it has grouped rules, the label. A
+  A plan that sets `prefix_caching: false` for a grouped profile records the
+  reason in `fpm.prefix_caching_reason` of `support-plan.json`. When the probe
+  ran with prefix caching, these commands also print that text. For such a
+  probe, the text names the version of the evidence when that version has no
+  grouped rules or differs from the label, and with grouped rules it also names
+  the label. In every other case the text is that of the condition above that
+  failed. When the probe ran without prefix caching, the commands print
+  nothing. The
+  [onboarding guide](../../perf-model/fpm-self-service/implementation.md#run-the-generated-ordinary-configurations)
+  gives the texts and says how the commands check a saved plan. A
   prediction or recommendation that turns prefix caching on for a profile
   whose recorded version differs from its label is refused before replay.
   `onboard probe-runtime` keeps an explicit dataset label that differs from the
@@ -1127,7 +1230,22 @@ sub-block matching without an explicit full-state scratch count.
   imported before the version was recorded holds no `prefix_cacheable` marks
   either, because the import writes the marks and the version together, so
   its plan is cold and a prediction or recommendation with prefix caching is
-  refused. If you set the marks of such a profile by hand, also set
+  refused. When the marks are what the profile lacks, the reason of its cold
+  plan and the refusal name them and say to import the runtime probe again. Do
+  that: run `aisim onboard import-observations` again on the same observations,
+  into a fresh `--output-dir`.
+  The new import writes the marks and the version, and the
+  [migration guide](../../aic-backward-compatibility/migration.md#rust-resource-and-memory-literals)
+  gives the steps and their cost. Do not set the marks of an imported profile
+  by hand. The onboarding commands check the resources of a draft from the
+  runtime probe import against the record that the import saved. They refuse a
+  draft whose cache groups state a mark that the record does not state, with
+  `runtime cache geometry or settings changed; a compatible fresh probe is
+  required`. A new probe is not needed for the marks, because the new import of
+  the saved observations gives them. The import writes no mark for a group that
+  holds a `SlidingWindowMLASpec` layer, so the plan of a profile with such a
+  group stays cold. Only a hand-made profile sets `prefix_cacheable` itself, on
+  every cache group. If its evidence comes from a probe, also set
   `runtime_memory.runtime_framework_version` to the version that the probe ran
   on. With the marks and without the version, a label of `0.31.0` or `0.32.0`
   on vLLM 0.33.0 evidence can plan prefix caching on and passes these
@@ -1156,9 +1274,26 @@ sub-block matching without an explicit full-state scratch count.
   `prefill_checkpoint_blocks`. `max_model_len` is set, and the pool holds one prompt of
   `max_model_len` plus the state blocks of one request. `preemption_mode` is
   `lifo`, the default, which is vLLM's order: it preempts the last running
-  request. Planning runs only the
-  conditions above, so a profile that fails a native check plans prefix
-  caching on and is refused at replay. The native rank does not hold the
+  request. Planning, that is `aisim onboard plan` and `aisim onboard finalize`,
+  decides prefix caching by the conditions above only. It does not run the
+  startup checks of native replay. So a profile can meet the conditions above
+  and fail a startup check that they do not hold, for example one block per
+  request for every state group, the prefill checkpoint rules, the hash block
+  against the block of every prefix-cacheable group, or the capacity for one
+  prompt of `max_model_len` plus the state blocks of one request. Such a
+  profile plans prefix caching on, and its plan records no reason. Replay then
+  refuses the rank when it starts, with the text of the failed check, for
+  example `kv_cache_groups with vllm_version=0.33.0 require
+  prefill_checkpoint_blocks on every prefix-cacheable state group; set the
+  field (0 or 1) on each such group`. In a hand-made profile, correct what the
+  text names: `blocks_per_request` or the prefill checkpoint fields of the
+  group; the `block_size_tokens` of the group or
+  `runtime_memory.hash_block_size_tokens`, which the text calls
+  `prefix_match_unit`; and for the capacity `runtime_memory.kv_cache_bytes`.
+  The runtime probe import writes `blocks_per_request` of every state group and
+  the prefill checkpoint fields of every Mamba state group from the probe
+  record. A draft from the import holds these fields, and the onboarding
+  commands refuse a draft that lacks one. The native rank does not hold the
   Mamba cache mode, so native replay does not check align mode. It does not
   hold the profile's `runtime_framework_version` either: a replay spec or a
   native rank that you write by hand states `vllm_version` itself, and native
@@ -1384,6 +1519,8 @@ static aggregated or prefill/decode workers of any count and `attention_data`,
 with either G2 scope. A role may omit G2. Each role uses canonical MTP, within
 the [combined scope](#supported) above, MTP on a [hybrid G2](#hybrid-g2), or no
 speculation. G3 is not supported.
+An aggregated SGLang worker supports [HiCache](#sglang-hicache) under that
+option's own limits.
 When the replay composition captures engine
 KV events, each worker publishes its G2 residency as native `HostPinned` events,
 so a KV-aware placement policy can follow a G2-resident prefix to its owner, or

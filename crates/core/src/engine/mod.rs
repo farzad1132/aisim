@@ -53,7 +53,7 @@ pub use config::{
     SlidingWindowStateConfig, StateCacheConfig, TrtllmCapacityPolicy, TrtllmConfig, WorkerType,
 };
 pub(crate) use config::{MAX_PIPELINE_FILL_PASSES, afd_total_gpus};
-pub use fitted_timing::FittedIterationTiming;
+pub use fitted_timing::{FittedIterationTiming, missing_iteration_stores};
 pub use g3_offload::{G3IoStats, G3Stats};
 pub use handoff::{
     HandoffId, HandoffTransferTiming, TransferTimingMode, prefill_handoff_delay_ms,

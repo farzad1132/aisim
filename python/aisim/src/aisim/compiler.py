@@ -31,6 +31,7 @@ from .config.engine import (
     FrontendMeasurementConfig,
     FrontendPredictionConfig,
     HostWorkerPredictionConfig,
+    StateCachePredictionConfig,
     VisionPredictionConfig,
     WorkerPredictionConfig,
     fpm_profile_deployment,
@@ -40,7 +41,13 @@ from .config.engine import (
 )
 from .config.traffic import SyntheticSessionSource, SyntheticSource, TraceSource
 from .estimator_readiness import unready_estimator_message
-from .state_size import resolve_state_size, runtime_memory_blocks
+from .state_size import (
+    reject_gemma4_window_conflicts,
+    resolve_state_size,
+    runtime_memory_blocks,
+    unprofiled_state_pool_blocks,
+    window_state_applies,
+)
 from .sweeper.afd_parallel import AFDTopology, validate_afd_model
 from .sweeper.kv_estimate import resolve_backend_version
 from .sweeper.model_hw import resolve_model_hardware
@@ -422,7 +429,8 @@ def _deployment(
         worker, vl_metadata, vision = _host_worker(engine, engine.workers.aggregated, workload)
         _require_exclusive_context_parallelism(worker)
         parallel = _parallel_mapping(worker, prefix="")
-        worker, state_size = _resolve_state_cache(engine, worker, "aggregated")
+        window = _gemma4_window_state_applies(engine, [(worker, "aggregated")])
+        worker, state_size = _resolve_state_cache(engine, worker, "aggregated", window=window)
         return BackendDeploymentSpec(
             parallel_config=parallel,
             performance_model_metadata={"aggregated": {**_state_metadata(engine, worker, state_size), **vl_metadata}},
@@ -435,8 +443,10 @@ def _deployment(
     assert engine.workers.prefill is not None and engine.workers.decode is not None
     prefill, vl_metadata, vision = _host_worker(engine, engine.workers.prefill, workload)
     _require_disaggregated_context_parallelism(engine.backend, prefill, engine.workers.decode)
-    prefill, prefill_state = _resolve_state_cache(engine, prefill, "prefill")
-    decode, decode_state = _resolve_state_cache(engine, engine.workers.decode, "decode")
+    # Decode resumes from the transferred state, so both roles take the window state or neither does.
+    window = _gemma4_window_state_applies(engine, [(prefill, "prefill"), (engine.workers.decode, "decode")])
+    prefill, prefill_state = _resolve_state_cache(engine, prefill, "prefill", window=window)
+    decode, decode_state = _resolve_state_cache(engine, engine.workers.decode, "decode", window=window)
     transfer_bytes_per_token = None
     if engine.kv_transfer is not None:
         configured = engine.kv_transfer.bytes_per_token
@@ -472,10 +482,16 @@ def _deployment(
 
 
 def _resolve_state_cache(
-    engine: EnginePredictionConfig, worker: WorkerPredictionConfig, role: str
+    engine: EnginePredictionConfig, worker: WorkerPredictionConfig, role: str, *, window: bool
 ) -> tuple[WorkerPredictionConfig, dict[str, Any] | None]:
-    """Return the worker with resolved state geometry and its sizing report."""
+    """Return the worker with resolved state geometry and its sizing report.
+
+    ``window`` is whether Gemma 4's window state applies to the deployment (``_gemma4_window_state_applies``).
+    """
     cache = worker.kv_cache
+    if cache.state_cache is None and window:
+        cache = _with_gemma4_window_state(engine, cache)
+        worker = worker.model_copy(update={"kv_cache": cache})
     if cache.state_cache is None:
         return worker, None
     size = resolve_state_size(engine, worker, role)
@@ -493,6 +509,38 @@ def _resolve_state_cache(
         }
     )
     return worker.model_copy(update={"kv_cache": resolved}), size
+
+
+def _gemma4_window_state_applies(
+    engine: EnginePredictionConfig, roles: list[tuple[WorkerPredictionConfig, str]]
+) -> bool:
+    """Whether Gemma 4's window state applies to the deployment (``state_size.window_state_applies``).
+
+    Every role must leave ``kv_cache.sliding_window_state`` at ``auto``: P/D roles take the
+    window state together, so ``null`` on either keeps both on the uniform pool.
+    """
+    if any(worker.kv_cache.sliding_window_state is None for worker, _ in roles):
+        return False
+    select = None
+    if engine.fpm_profile is not None:
+
+        def select():
+            return [fpm_profile_deployment(engine, worker, role) for worker, role in roles]
+
+    return window_state_applies(engine.model, engine.backend, select)
+
+
+def _with_gemma4_window_state(engine: EnginePredictionConfig, cache):
+    """Model Gemma 4's sliding-window layers as one fixed state per request (vLLM's cache groups)."""
+    reject_gemma4_window_conflicts(
+        g3_offload=cache.g3_offload is not None,
+        kvcr=cache.kvcr is not None,
+        host_connector=cache.host_offload.connector if cache.host_offload is not None else None,
+        speculative=engine.speculation is not None or bool(engine.nextn),
+        explicit_bytes_per_token=cache.bytes_per_token != "auto",
+        switchable=True,
+    )
+    return cache.model_copy(update={"state_cache": StateCachePredictionConfig()})
 
 
 def _state_metadata(
@@ -669,6 +717,14 @@ def _roles_with_afd_deployment(engine, *, workload):
                 else estimate_kv_bytes_per_token(
                     engine.model,
                     tp_size=worker.afd.tp_a,
+                    backend=engine.backend,
+                    backend_version=version,
+                    system=worker.afd.a_system or engine.hardware,
+                    systems_paths=list(
+                        resolve_systems_paths(
+                            (worker.timing.systems_paths if worker.timing else None) or engine.systems_paths
+                        )
+                    ),
                     pp_size=1,
                     moe_tp_size=1,
                     moe_ep_size=1,  # KV belongs to one A replica, independently of F-pool EP.
@@ -1071,11 +1127,15 @@ def _worker_engine_args(
             if getattr(cache.state_cache, flag):
                 payload["state_cache"][flag] = True
         payload["kv_cache_bytes_per_token"] = cache.bytes_per_token
-    if capacity.type == "default" and cache.state_cache is not None:
+    analytical_state_pool = capacity.type == "default" and cache.state_cache is not None and engine.fpm_profile is None
+    if capacity.type == "default" and cache.state_cache is not None and not analytical_state_pool:
         assert isinstance(cache.bytes_per_token, int)
         # Derived from the profile's recorded pool, so the runner must not treat it as a user-fixed capacity.
         payload["num_gpu_blocks"] = runtime_memory_blocks(engine, worker, role, block_size * cache.bytes_per_token)
         payload["num_gpu_blocks_is_explicit"] = False
+    elif analytical_state_pool:
+        # Sized from the recorded capacity or the analytical byte budget once the capacity inputs are complete (below).
+        assert memory_fraction is not None
     elif capacity.type == "fixed":
         if capacity.blocks is not None:
             payload["num_gpu_blocks"] = capacity.blocks
@@ -1103,6 +1163,8 @@ def _worker_engine_args(
     if worker.timing.type != "default":
         if capacity.type == "default" and cache.state_cache is None:
             payload = materialize_aic_num_gpu_blocks(payload)
+        elif analytical_state_pool:
+            _size_unprofiled_state_pool(payload, backend, memory_fraction, capacity, block_size, cache.bytes_per_token)
         for name in (
             "systems_path",
             "aic_backend_version",
@@ -1259,7 +1321,24 @@ def _worker_engine_args(
             sglang.setdefault("chunked_prefill_size", worker.scheduler.max_batched_tokens)
         if isinstance(sglang, dict) and isinstance(chunk := sglang.get("chunked_prefill_size"), int):
             sglang["chunked_prefill_size"] = max(block_size, chunk // block_size * block_size)
+    if analytical_state_pool and worker.timing.type == "default":
+        # The canonical timing config is complete only now.
+        _size_unprofiled_state_pool(payload, backend, memory_fraction, capacity, block_size, cache.bytes_per_token)
     return payload
+
+
+def _size_unprofiled_state_pool(payload, backend, memory_fraction, capacity, block_size, bytes_per_token) -> None:
+    """Size a state-cache pool without an FPM profile (``state_size.unprofiled_state_pool_blocks``)."""
+    assert isinstance(bytes_per_token, int)
+    payload["num_gpu_blocks"] = unprofiled_state_pool_blocks(
+        payload,
+        backend=backend,
+        memory_fraction=memory_fraction,
+        cuda_graph_reserved_bytes=capacity.cuda_graph_reserved_bytes,
+        block_bytes=block_size * bytes_per_token,
+    )
+    # Derived from memory, so the runner must not treat it as a user-fixed capacity.
+    payload["num_gpu_blocks_is_explicit"] = False
 
 
 _SWA_PREFIX_ARCHITECTURES = frozenset({"DeepseekV4ForCausalLM", "DeepseekV41ForCausalLM"})
@@ -1314,6 +1393,7 @@ def _resolve_kv_bytes_per_token(
 ) -> int:
     if configured != "auto":
         return configured
+    paths = worker.timing.systems_paths or engine.systems_paths
     parallel = worker.parallelism
     return estimate_kv_bytes_per_token(
         engine.model,
@@ -1321,13 +1401,14 @@ def _resolve_kv_bytes_per_token(
         pp_size=parallel.pipeline,
         moe_tp_size=parallel.moe_tensor,
         moe_ep_size=parallel.moe_expert,
+        backend=engine.backend,
+        backend_version=engine.backend_version,
+        system=worker.hardware or engine.hardware,
+        **({"systems_paths": paths} if engine.fpm_profile is None else {}),
         **(
             {
                 "fpm_profile": engine.fpm_profile.model_dump(mode="json"),
                 "worker_type": role,
-                "system": worker.hardware or engine.hardware,
-                "backend": engine.backend,
-                "backend_version": engine.backend_version,
                 "attention_dp_size": parallel.attention_data,
             }
             if engine.fpm_profile is not None

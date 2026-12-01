@@ -1623,3 +1623,102 @@ def test_report_write_failure_still_alerts_and_exits_nonzero(root, tmp_path, mon
     missing = tmp_path / "no-such-dir" / "report.json"
     args = ["run", "--root", str(root), "--cache-dir", str(tmp_path / "c"), "--report", str(missing)]
     assert infx_job.main(args) == 1 and alerts == ["ingestion failed"]
+
+
+# --------------------------------------------------------------------------- AgentX (agentic_traces) rows
+
+
+def agentic_row(rid=1, hardware="h100", **over):
+    return row(rid, hardware, **{**dict(benchmark_type="agentic_traces", isl=None, osl=None, conc=8), **over})
+
+
+def agentic_avail(hardware="h100"):
+    return {**avail(hardware), "benchmark_type": "agentic_traces", "isl": None, "osl": None}
+
+
+def test_agentic_rows_without_sequence_lengths_are_ingested(root, tmp_path):
+    fake = FakeInfx(
+        rows=[agentic_row(1), agentic_row(2, "h200")], availability=[agentic_avail(), agentic_avail("h200")]
+    )
+    result, _ = make_run(tmp_path, fake)
+    assert result.status == "candidate" and result.changes["added"] == ["inferencex:1", "inferencex:2"]
+    _, members = read_snapshot(root, infx_job.load_state(root)["candidate"]["snapshot_path"])
+    for member in members:
+        data = load_e2e(root, member.manifest_path)
+        (observation,) = data.observations
+        assert observation.benchmark_type == "agentic_trace"
+        assert observation.input_tokens is None and observation.output_tokens is None
+        assert observation.concurrency == 8
+
+
+@pytest.mark.parametrize("field", ["isl", "osl"])
+def test_null_sequence_length_is_refused_outside_agentic_rows(root, tmp_path, field):
+    fake = FakeInfx()
+    fake.availability[0][field] = None
+    result, _ = make_run(tmp_path, fake)
+    assert result.status == "failed" and f"invalid scalar value for {field}" in result.error
+
+
+@pytest.mark.parametrize("value", [-1, "1024", 1.5, True, []])
+def test_agentic_rows_still_validate_a_reported_sequence_length(root, tmp_path, value):
+    availability = [{**agentic_avail(), "isl": value}, agentic_avail("h200")]
+    result, _ = make_run(tmp_path, FakeInfx(rows=[agentic_row(1), agentic_row(2, "h200")], availability=availability))
+    assert result.status == "failed" and "invalid scalar value for isl" in result.error
+
+
+def test_agentic_row_may_report_integer_sequence_lengths(root, tmp_path):
+    availability = [{**agentic_avail(), "isl": 4096, "osl": 512}, agentic_avail("h200")]
+    rows = [agentic_row(1, isl=4096, osl=512), agentic_row(2, "h200")]
+    result, _ = make_run(tmp_path, FakeInfx(rows=rows, availability=availability))
+    assert result.status == "candidate"
+
+
+# --------------------------------------------------------------------------- workflow-info without a run URL
+
+
+def test_workflow_entries_without_a_url_are_skipped_not_fatal(root, tmp_path):
+    workflow = {
+        **WORKFLOW,
+        "runs": [*WORKFLOW["runs"], {"html_url": None, "github_run_id": "555", "run_attempt": 2}],
+        "runConfigs": [*WORKFLOW["runConfigs"], {"html_url": None, "github_run_id": "555", "head_sha": "c" * 40}],
+    }
+    result, _ = make_run(tmp_path, FakeInfx(workflow=workflow))
+    assert result.status == "candidate"
+    acquirer = infx_ingest.Acquirer(
+        InfxClient(FakeInfx(workflow=workflow)), infx_ingest.AcquisitionCache(tmp_path / "c")
+    )
+    runs = acquirer._runs([DATE])
+    assert set(runs) == {RUN} and runs[RUN] == {"run_attempt": 2, "head_sha": "a" * 40}
+
+
+@pytest.mark.parametrize("key", ["runs", "runConfigs"])
+@pytest.mark.parametrize("entry", [{}, {"html_url": 5}, {"html_url": ["x"]}, "https://x"])
+def test_workflow_entries_with_a_malformed_url_are_still_rejected(root, tmp_path, key, entry):
+    workflow = {**WORKFLOW, key: [*WORKFLOW[key], entry]}
+    result, _ = make_run(tmp_path, FakeInfx(workflow=workflow))
+    assert result.status == "failed" and f"malformed {key} entry" in result.error
+
+
+@pytest.mark.parametrize("spelling", ["tokenspeed", "TokenSpeed"])
+def test_tokenspeed_is_a_known_engine(root, tmp_path, spelling):
+    fake = FakeInfx(rows=[row(1, framework=spelling), row(2, "h200", framework=spelling)])
+    fake.availability = [{**avail("h100"), "framework": spelling}, {**avail("h200"), "framework": spelling}]
+    result, _ = make_run(tmp_path, fake)
+    assert result.status == "candidate"
+    _, members = read_snapshot(root, infx_job.load_state(root)["candidate"]["snapshot_path"])
+    assert {load_e2e(root, m.manifest_path).body.framework for m in members} == {"tokenspeed"}
+
+
+@pytest.mark.parametrize(
+    "key,entry,message",
+    [
+        ("runs", {"html_url": None, "run_attempt": 0}, "run_attempt"),
+        ("runs", {"html_url": None, "run_attempt": "2"}, "run_attempt"),
+        ("runConfigs", {"html_url": None, "head_sha": "zz"}, "head_sha"),
+        ("runConfigs", {"html_url": None, "head_sha": 12}, "head_sha"),
+    ],
+)
+def test_workflow_entries_without_a_url_still_validate_their_other_fields(root, tmp_path, key, entry, message):
+    workflow = {**WORKFLOW, key: [*WORKFLOW[key], entry]}
+    result, _ = make_run(tmp_path, FakeInfx(workflow=workflow))
+    assert result.status == "failed" and message in result.error

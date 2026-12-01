@@ -427,7 +427,7 @@ class StateCachePredictionConfig(StrictModel):
     indexer_cache_dtype: IndexerCacheDtype = "auto"
     # vLLM's VLLM_PREFIX_CACHE_RETENTION_INTERVAL; DeepSeek V4 only.
     retention_interval: NonNegativeU64 | None = None
-    # Sizing fills this for DeepSeek V4; authored only beside explicit bytes.
+    # Sizing fills this for DeepSeek V4 (64) and Gemma 4 (0); authored only beside explicit bytes.
     sliding_window_lookahead_tokens: NonNegativeU64 | None = None
 
     def resolved_sliding_window(self) -> dict[str, int] | None:
@@ -452,6 +452,9 @@ class KvCachePredictionConfig(StrictModel):
     prefix_caching: bool = True
     decode_radix_cache: bool = False
     swa_prefix_tails: PositiveInt | Literal["auto"] | None = "auto"
+    # vLLM Gemma 4: `auto` models the sliding-window layers as one fixed state per request when
+    # `state_cache` is unset; `null` keeps the uniform pool. An authored `state_cache` wins.
+    sliding_window_state: Literal["auto"] | None = "auto"
     bytes_per_token: KvBytesPerToken = "auto"
     capacity: KvCapacityPredictionConfig = Field(default_factory=KvCapacityPredictionConfig)
     host_offload: HostOffloadConfig | None = None
@@ -1619,27 +1622,40 @@ def recorded_state_pool(engine, worker: WorkerPredictionConfig, role: str):
         resources = fpm_profile_deployment(engine, worker, role).resources
     if resources is None or (runtime := resources.runtime_memory) is None:
         raise ValueError("state_cache requires fixed capacity, or an engine.fpm_profile that records runtime_memory")
-    # Native FPM resource selection matches CP1 deployments only, and a profile does not record decode CP.
-    parallel = worker.parallelism
-    if (parallel.prefill_context or 1) != 1 or (parallel.decode_context or 1) != 1:
-        raise ValueError("a recorded state pool requires parallelism prefill_context=1 and decode_context=1")
     if resources.cache_layout == "grouped":
         raise ValueError("state_cache requires a linear FPM cache; a grouped profile sizes state by its cache groups")
-    # The pool was recorded as allocated, at one memory fraction and context limit.
+    parallel = worker.parallelism
     capacity = worker.kv_cache.capacity
-    if capacity.cuda_graph_reserved_bytes != 0:
+    context = worker.context_length or engine.context_length
+    check_recorded_state_pool(
+        runtime,
+        context_parallel=(parallel.prefill_context or 1) != 1 or (parallel.decode_context or 1) != 1,
+        cuda_graph_reserved_bytes=capacity.cuda_graph_reserved_bytes,
+        memory_fraction=capacity.memory_fraction or DEFAULT_GPU_MEMORY_UTILIZATION,
+        context_length=engine.fpm_profile.context_length if context == "max" else context,
+    )
+    return runtime
+
+
+def check_recorded_state_pool(
+    runtime, *, context_parallel: bool, cuda_graph_reserved_bytes: int, memory_fraction: float, context_length
+) -> None:
+    """Refuse a deployment the FPM profile's recorded pool does not describe (the compiler and the sweeper)."""
+    # Native FPM resource selection matches CP1 deployments only, and a profile does not record decode CP.
+    if context_parallel:
+        raise ValueError("a recorded state pool requires parallelism prefill_context=1 and decode_context=1")
+    # The pool was recorded as allocated, at one memory fraction and context limit.
+    if cuda_graph_reserved_bytes != 0:
         raise ValueError("the recorded pool already excludes graph memory; unset cuda_graph_reserved_bytes")
-    if (capacity.memory_fraction or DEFAULT_GPU_MEMORY_UTILIZATION) != runtime.gpu_memory_utilization:
+    if memory_fraction != runtime.gpu_memory_utilization:
         raise ValueError(
             "kv_cache.capacity.memory_fraction must match the FPM profile's recorded "
             f"runtime_memory.gpu_memory_utilization ({runtime.gpu_memory_utilization})"
         )
-    context = worker.context_length or engine.context_length
-    if (engine.fpm_profile.context_length if context == "max" else context) > runtime.max_model_len:
+    if context_length is not None and int(context_length) > runtime.max_model_len:
         raise ValueError(
             f"context_length exceeds the FPM profile's recorded runtime_memory.max_model_len ({runtime.max_model_len})"
         )
-    return runtime
 
 
 def _validate_fpm_profile(engine, modes: set[str], backends: set[str]) -> None:
@@ -1756,7 +1772,8 @@ def grouped_prefix_caching_requirements(
     if any(group.prefix_cacheable is None for group in groups):
         raise ValueError(
             "grouped FPM cache prefix caching requires every cache group to declare prefix_cacheable; "
-            "set prefix_cacheable (true or false) on each cache group of the profile"
+            "set prefix_cacheable (true or false) on each cache group of a hand-made profile, or import the runtime "
+            "probe again for a profile that was imported before the import wrote this field"
         )
     # The Rust rule table has no rule for a convolution group.
     if any(group.kind == "convolution" for group in groups):
@@ -1846,8 +1863,6 @@ def _validate_speculation(engine, *, modes: set[str], backends: set[str]) -> Non
                 raise ValueError(
                     "mtp speculation with host_offload requires vllm, prefix_caching=true, and no g3_offload"
                 )
-            if role == "aggregated" and cache.host_offload.scope != "dp_rank_local":
-                raise ValueError("mtp speculation with host_offload requires scope=dp_rank_local on workers.aggregated")
             if role != "aggregated" and cache.kvcr is not None:
                 raise ValueError(f"mtp speculation does not support kv_cache.kvcr on workers.{role}")
         if kind == "ngram" and worker.timing.forward_model != "op_level":

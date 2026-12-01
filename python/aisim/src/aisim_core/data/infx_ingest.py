@@ -90,6 +90,7 @@ REQUIRED_ROW_KEYS = (*INFERENCEX_CONFIG_FIELDS, "id", "metrics", "isl", "osl", "
 # they are not measured content and are excluded from normalized records and contradiction checks.
 # The original HTTP responses are retained unchanged as hash-linked provenance.
 VIEW_CONTEXT_PREFIX = "curve_"
+AGENTIC_TYPE = "agentic_traces"
 _AVAILABILITY_KEY = (
     "model", "hardware", "framework", "precision", "spec_method", "disagg", "benchmark_type", "isl", "osl",
 )  # fmt: skip
@@ -502,15 +503,24 @@ class Acquirer:
             if not all(isinstance(info.get(key), list) for key in ("runs", "runConfigs")):
                 raise IncompleteAcquisitionError(f"workflow-info {date}: runs and runConfigs must be lists")
             for key in ("runs", "runConfigs"):
-                if any(not isinstance(item, dict) or not isinstance(item.get("html_url"), str) for item in info[key]):
+                # A null ``html_url`` is reported upstream for some runs; the entry cannot be joined to a benchmark
+                # row, so it is skipped below. A row that needs it surfaces in ``missing_producer_metadata``.
+                if any(
+                    not isinstance(item, dict)
+                    or "html_url" not in item
+                    or not (item["html_url"] is None or isinstance(item["html_url"], str))
+                    for item in info[key]
+                ):
                     raise IncompleteAcquisitionError(f"workflow-info {date}: malformed {key} entry")
             for run in info.get("runs", []):
-                entry = runs.setdefault(run["html_url"], {})
                 attempt = run.get("run_attempt")
                 if attempt is not None and (type(attempt) is not int or attempt < 1):
                     raise IncompleteAcquisitionError(
                         f"workflow-info {date}: run_attempt must be a positive integer or null"
                     )
+                if run["html_url"] is None:
+                    continue
+                entry = runs.setdefault(run["html_url"], {})
                 if attempt is not None and entry.get("run_attempt") not in (None, attempt):
                     raise ContradictionError(
                         f"workflow-info {date}: run {run['html_url']} reports two run_attempt values"
@@ -521,6 +531,8 @@ class Acquirer:
                 sha = config.get("head_sha")
                 if sha is not None and (not isinstance(sha, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", sha)):
                     raise IncompleteAcquisitionError(f"workflow-info {date}: head_sha must be a full hex SHA or null")
+                if config["html_url"] is None:
+                    continue
                 entry = runs.setdefault(config["html_url"], {})
                 if sha and entry.get("head_sha") not in (None, sha):
                     raise ContradictionError(f"workflow-info {date}: run {config['html_url']} reports two head_sha")
@@ -688,7 +700,9 @@ def _check_availability_values(row: Mapping[str, Any], where: str, *, include_da
     for key in (*_AVAILABILITY_KEY, "date") if include_date else _AVAILABILITY_KEY:
         value = row.get(key)
         if key in ("isl", "osl"):
-            valid = type(value) is int and value >= 0
+            # AgentX (``agentic_traces``) points replay a trace corpus and have no fixed sequence lengths: the
+            # source reports null. Every other benchmark type needs the integer.
+            valid = (type(value) is int and value >= 0) or (value is None and row.get("benchmark_type") == AGENTIC_TYPE)
         elif key == "disagg":
             valid = type(value) is bool
         elif key == "spec_method":
